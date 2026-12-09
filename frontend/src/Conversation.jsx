@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { fileUrl } from "./api.js";
-import { Avatar, Icon, IconButton, formatDay, formatTime, sameDay } from "./ui.jsx";
+import { Avatar, Icon, formatDay, formatTime, sameDay } from "./ui.jsx";
 import { AudioPlayer, FileCard, Highlight, Lightbox, LinkPreview, LinkText, firstUrl } from "./RichText.jsx";
 import { chatName, isGroup } from "./chat.js";
 
@@ -16,16 +16,34 @@ function previewOf(m, me, chat, t) {
   return `${who} : ${short}`;
 }
 
-function Bubble({ t, lang, me, chat, m, first, last, mine, query, hit, onReply, onDelete, onBlock, onReport, onCopy, onImage }) {
-  const [menu, setMenu] = useState(false);
+function Bubble({ t, lang, me, chat, m, first, last, mine, query, hit, onContext, onImage }) {
   const f = m.file;
+  const pressTimer = useRef(null), pressStart = useRef(null), moved = useRef(false);
+  const clearPress = () => { clearTimeout(pressTimer.current); pressStart.current = null; };
+  const onDown = (e) => {
+    if (e.button !== undefined && e.button !== 0) return;
+    moved.current = false;
+    pressStart.current = { x: e.clientX, y: e.clientY };
+    clearTimeout(pressTimer.current);
+    pressTimer.current = setTimeout(() => { if (!moved.current) onContext(m); }, 450);
+  };
+  const onMove = (e) => {
+    if (!pressStart.current) return;
+    if (Math.abs(e.clientX - pressStart.current.x) > 10 || Math.abs(e.clientY - pressStart.current.y) > 10) {
+      moved.current = true; clearTimeout(pressTimer.current);
+    }
+  };
+  useEffect(() => () => clearTimeout(pressTimer.current), []);
   const sender = isGroup(chat) ? (chat.members || []).find((u) => u.id === m.sender) : null;
   const incomingGroup = isGroup(chat) && !mine;
 
   return (
     <div id={`msg-${chat.kind}-${chat.id}-${m.id}`}
       className={`row${mine ? " me" : ""}${first ? " first" : ""}${last ? " last" : ""}${hit ? " hit" : ""}`}>
-      <div className={`msg${m.deleted ? " gone" : ""}`}>
+      <div className={`msg${m.deleted ? " gone" : ""}`}
+        onPointerDown={onDown} onPointerMove={onMove} onPointerUp={clearPress}
+        onPointerLeave={clearPress} onPointerCancel={clearPress}
+        onContextMenu={(e) => { e.preventDefault(); clearPress(); onContext(m); }}>
         {incomingGroup && first && (
           <span className="sender" style={{ color: sender?.color || "var(--accent)" }}>{m.sender_name}</span>
         )}
@@ -55,20 +73,6 @@ function Bubble({ t, lang, me, chat, m, first, last, mine, query, hit, onReply, 
           </span>}
         </span>
       </div>
-
-      <div className="acts">
-        {m.text && !m.deleted && <IconButton className="mini" name="copy" label={t("copyText")} onClick={() => onCopy(m.text)} />}
-        {!m.deleted && <IconButton className="mini" name="reply" label={t("reply")} onClick={() => onReply(m)} />}
-        <IconButton className="mini" name="trash" label={t("delete")} onClick={() => setMenu((v) => !v)} />
-        {!mine && <IconButton className="mini" name="alert" label={t("report")} onClick={() => onReport(m, chat)} />}
-        {menu && (
-          <div className="pop" role="menu">
-            <button onClick={() => { setMenu(false); onDelete(m, "me"); }}>{t("deleteForMe")}</button>
-            {mine && <button className="danger" onClick={() => { setMenu(false); onDelete(m, "all"); }}>{t("deleteForAll")}</button>}
-            <button onClick={() => setMenu(false)}>{t("cancel")}</button>
-          </div>
-        )}
-      </div>
     </div>
   );
 }
@@ -85,6 +89,7 @@ export default function Conversation({
   const [atBottom, setAtBottom] = useState(true);
   const [dragging, setDragging] = useState(false);
   const [viewer, setViewer] = useState(null);
+  const [ctx, setCtx] = useState(null);
   const [finding, setFinding] = useState(false);
   const [findQuery, setFindQuery] = useState("");
   const [hitIndex, setHitIndex] = useState(0);
@@ -235,9 +240,7 @@ export default function Conversation({
                 hit={hitId === `msg-${chat.kind}-${chat.id}-${m.id}`}
                 mine={m.sender === me.id}
                 first={!prev || prev.sender !== m.sender} last={!next || next.sender !== m.sender}
-                onReply={setReply} onBlock={onBlock} onReport={onReport} onImage={setViewer}
-                onCopy={(v) => { navigator.clipboard?.writeText(v).then(() => toast(t("copied"))).catch(() => {}); }}
-                onDelete={(msg, scope) => onDelete(msg, scope)} />
+                onContext={setCtx} onImage={setViewer} />
             </React.Fragment>
           );
         })}
@@ -251,6 +254,36 @@ export default function Conversation({
       )}
       {dragging && <div className="dropzone"><Icon name="clip" /><b>{t("dropHere")}</b></div>}
       {viewer && <Lightbox file={viewer} t={t} onClose={() => setViewer(null)} />}
+
+      {ctx && (
+        <div className="ctx-bg" onMouseDown={(e) => e.target === e.currentTarget && setCtx(null)}>
+          <div className="ctx" role="menu">
+            <div className="ctx-head">
+              <b>{ctx.sender === me.id ? t("you") : ctx.sender_name || chatName(chat)}</b>
+              <span className="muted ellipsis">{previewOf(ctx, me, chat, t)}</span>
+            </div>
+            {!ctx.deleted && (
+              <button onClick={() => { setReply(ctx); setCtx(null); }}><Icon name="reply" />{t("reply")}</button>
+            )}
+            {ctx.text && !ctx.deleted && (
+              <button onClick={() => {
+                navigator.clipboard?.writeText(ctx.text).then(() => toast(t("copied"))).catch(() => {});
+                setCtx(null);
+              }}><Icon name="copy" />{t("copyText")}</button>
+            )}
+            <button onClick={() => { onDelete(ctx, "me"); setCtx(null); }}><Icon name="trash" />{t("deleteForMe")}</button>
+            {ctx.sender === me.id && !ctx.deleted && (
+              <button className="danger" onClick={() => { onDelete(ctx, "all"); setCtx(null); }}>
+                <Icon name="trash" />{t("deleteForAll")}
+              </button>
+            )}
+            {ctx.sender !== me.id && (
+              <button onClick={() => { setCtx(null); onReport(ctx, chat); }}><Icon name="alert" />{t("report")}</button>
+            )}
+            <button onClick={() => setCtx(null)}><Icon name="close" />{t("cancel")}</button>
+          </div>
+        </div>
+      )}
 
       <form className="composer" onSubmit={submit}>
         {blocked ? (
