@@ -124,8 +124,6 @@ export function AudioPlayer({ f, t }) {
         </div>
         <div className="voice-meta">
           <span>{formatClock(playing ? time : duration)}</span>
-          <a className="mini-btn round" href={`${src}&download=1`} download={f.name}
-            aria-label={t("download")} title={t("download")}><Icon name="download" /></a>
         </div>
       </div>
       <audio ref={audio} src={src} preload="metadata"

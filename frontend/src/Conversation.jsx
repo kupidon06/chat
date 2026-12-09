@@ -16,7 +16,7 @@ function previewOf(m, me, chat, t) {
   return `${who} : ${short}`;
 }
 
-function Bubble({ t, lang, me, chat, m, first, last, mine, query, hit, onReply, onDelete, onBlock, onCopy, onImage }) {
+function Bubble({ t, lang, me, chat, m, first, last, mine, query, hit, onReply, onDelete, onBlock, onReport, onCopy, onImage }) {
   const [menu, setMenu] = useState(false);
   const f = m.file;
   const sender = isGroup(chat) ? (chat.members || []).find((u) => u.id === m.sender) : null;
@@ -60,9 +60,7 @@ function Bubble({ t, lang, me, chat, m, first, last, mine, query, hit, onReply, 
         {m.text && !m.deleted && <IconButton className="mini" name="copy" label={t("copyText")} onClick={() => onCopy(m.text)} />}
         {!m.deleted && <IconButton className="mini" name="reply" label={t("reply")} onClick={() => onReply(m)} />}
         <IconButton className="mini" name="trash" label={t("delete")} onClick={() => setMenu((v) => !v)} />
-        {!mine && !isGroup(chat) && !chat.blocked && (
-          <IconButton className="mini" name="block" label={t("block")} onClick={() => onBlock(chat)} />
-        )}
+        {!mine && <IconButton className="mini" name="alert" label={t("report")} onClick={() => onReport(m, chat)} />}
         {menu && (
           <div className="pop" role="menu">
             <button onClick={() => { setMenu(false); onDelete(m, "me"); }}>{t("deleteForMe")}</button>
@@ -78,7 +76,7 @@ function Bubble({ t, lang, me, chat, m, first, last, mine, query, hit, onReply, 
 export default function Conversation({
   t, lang, me, chat, messages, typing, typingLabel, connected,
   onToggleConnection, onSend, onSendFile, onTyping, onBack, onToggleInfo, infoOpen, toast,
-  onDelete, onBlock, onUnblock,
+  onDelete, onBlock, onUnblock, onReport,
 }) {
   const [text, setText] = useState("");
   const [emojis, setEmojis] = useState(false);
@@ -237,7 +235,7 @@ export default function Conversation({
                 hit={hitId === `msg-${chat.kind}-${chat.id}-${m.id}`}
                 mine={m.sender === me.id}
                 first={!prev || prev.sender !== m.sender} last={!next || next.sender !== m.sender}
-                onReply={setReply} onBlock={onBlock} onImage={setViewer}
+                onReply={setReply} onBlock={onBlock} onReport={onReport} onImage={setViewer}
                 onCopy={(v) => { navigator.clipboard?.writeText(v).then(() => toast(t("copied"))).catch(() => {}); }}
                 onDelete={(msg, scope) => onDelete(msg, scope)} />
             </React.Fragment>

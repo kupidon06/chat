@@ -127,6 +127,16 @@ export default function App() {
     } catch (e) { fail(e); }
   }, [fail, markBlocked, t]);
 
+  const reportMessage = useCallback(async (m, chat) => {
+    if (!window.confirm(t("reportConfirm"))) return;
+    try {
+      await api("/reports/", { method: "POST", body: {
+        user_id: m.sender, message_id: m.id, group_id: chat.kind === "group" ? chat.id : null,
+      } });
+      toast(t("reported"));
+    } catch (e) { fail(e); }
+  }, [fail, t, toast]);
+
   const unblockUser = useCallback(async (chat) => {
     try {
       await api(`/blocks/${chat.id}/`, { method: "DELETE" });
@@ -341,7 +351,7 @@ export default function App() {
               ? { type: "typing", group: active.id } : { type: "typing", to: active.id })}
             onBack={() => { setActiveKey(null); setInfoOpen(false); }}
             onToggleInfo={() => setInfoOpen((v) => !v)} infoOpen={infoOpen} toast={toast}
-            onDelete={deleteMessage} onBlock={blockUser} onUnblock={unblockUser} />
+            onDelete={deleteMessage} onBlock={blockUser} onUnblock={unblockUser} onReport={reportMessage} />
         ) : (
           <main className="conversation idle">
             <div className="pattern" aria-hidden="true" />

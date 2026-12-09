@@ -10,7 +10,8 @@ from rest_framework.test import APIClient
 
 from config.asgi import application
 
-from .models import Connection, Friendship, Group, GroupMember, GroupMessage, Message, User
+from .models import (Connection, Friendship, Group, GroupMember, GroupMessage, Message,
+                     Report, User)
 
 MEDIA = tempfile.mkdtemp()
 
@@ -226,6 +227,13 @@ class ApiTests(TestCase):
 
     def test_group_name_required(self):
         self.assertEqual(self.a.post("/api/groups/", {"name": "  "}, format="json").status_code, 400)
+
+    def test_report_message(self):
+        mid = self.a.post("/api/messages/", {"to": self.bob.pk, "text": "spam"}).data["id"]
+        r = self.b.post("/api/reports/", {"user_id": self.alice.pk, "message_id": mid}, format="json")
+        self.assertEqual(r.status_code, 201)
+        self.assertEqual(Report.objects.count(), 1)
+        self.assertEqual(self.a.post("/api/reports/", {"user_id": self.alice.pk}, format="json").status_code, 400)
 
     def test_chats_include_strangers_with_history(self):
         self.c.post("/api/messages/", {"to": self.alice.pk, "text": "coucou"})

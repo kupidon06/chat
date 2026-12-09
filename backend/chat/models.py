@@ -157,3 +157,16 @@ class GroupMessage(models.Model):
     class Meta:
         ordering = ["created_at", "id"]
         indexes = [models.Index(fields=["group", "created_at"])]
+
+
+class Report(models.Model):
+    """Signalement d'un message ou d'un utilisateur (visible dans l'admin Django)."""
+    reporter = models.ForeignKey(User, on_delete=models.CASCADE, related_name="reports_made")
+    target = models.ForeignKey(User, on_delete=models.CASCADE, related_name="reports_received")
+    message_id = models.PositiveBigIntegerField(null=True, blank=True)
+    group_id = models.PositiveBigIntegerField(null=True, blank=True)
+    reason = models.CharField(max_length=200, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]

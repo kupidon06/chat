@@ -30,6 +30,7 @@ urlpatterns = [
     path("groups/<int:pk>/messages/<int:message_id>/", views.GroupMessageDetailView.as_view()),
     path("groups/<int:pk>/messages/<int:message_id>/file/", views.GroupMessageFileView.as_view()),
     path("link-preview/", views.LinkPreviewView.as_view()),
+    path("reports/", views.ReportsView.as_view()),
     path("messages/<int:pk>/", views.MessageDetailView.as_view()),
     path("messages/<int:pk>/file/", views.MessageFileView.as_view()),
     path("", include(router.urls)),

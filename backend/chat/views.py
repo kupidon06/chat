@@ -11,7 +11,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from . import previews, services
-from .models import Block, Friendship, Group, GroupMessage, Message, User
+from .models import Block, Friendship, Group, GroupMessage, Message, Report, User
 from .serializers import (AdminUserSerializer, ConnectionSerializer, GroupMessageSerializer,
                           MessageSerializer, UserSerializer, busy_ids_for)
 
@@ -431,3 +431,25 @@ class GroupMessageFileView(APIView):
         if inline:
             response["Cache-Control"] = "private, max-age=3600"
         return response
+
+
+class ReportsView(APIView):
+    """Signaler un message (ou un utilisateur) à l'administration."""
+
+    def post(self, request):
+        try:
+            target_id = int(request.data.get("user_id", 0))
+        except (ValueError, TypeError):
+            return Response({"code": "bad_request", "detail": "Paramètre invalide."}, status=400)
+        if target_id == request.user.pk:
+            return Response({"code": "self", "detail": "Impossible de se signaler soi-même."}, status=400)
+        target = User.objects.filter(pk=target_id).first()
+        if target is None:
+            return Response({"code": "not_found", "detail": "Utilisateur introuvable."}, status=404)
+        Report.objects.create(
+            reporter=request.user, target=target,
+            message_id=request.data.get("message_id") or None,
+            group_id=request.data.get("group_id") or None,
+            reason=str(request.data.get("reason", ""))[:200],
+        )
+        return Response({"ok": True}, status=http.HTTP_201_CREATED)
