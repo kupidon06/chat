@@ -1,0 +1,23 @@
+@startuml
+title Диаграмма последовательности: UC3/UC4 «Смена состояния»
+actor Пользователь
+participant "React" as UI
+participant "MeView" as API
+participant "services" as S
+database PostgreSQL as DB
+queue "Redis (Channel Layer)" as R
+participant "ChatConsumer\n(друзей)" as WS
+Пользователь -> UI : «Неактивен»
+UI -> API : PATCH /api/me/ {status: inactive}
+API -> S : set_status(user, inactive)
+opt есть открытое соединение
+  S -> S : close_connection(user)
+  S -> DB : UPDATE chat_connection SET is_open=false
+  S -> R : group_send(user_<peer>, connection closed)
+end
+S -> DB : UPDATE chat_user SET status
+S -> R : group_send(user_<друг>, presence)
+R -> WS : push
+WS --> UI : {event: presence}
+API --> UI : 200 {user}
+@enduml

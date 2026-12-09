@@ -1,0 +1,37 @@
+@startuml
+title Диаграмма классов: клиентская часть (React)
+skinparam classAttributeIconSize 0
+package "React-клиент (frontend/src)" {
+  class App {
+    -me
+    -friends
+    -conn
+    -messages
+    +toggleConnection()
+    +send()
+    +sendFile()
+    +changeStatus()
+  }
+  class Login
+  class Sidebar
+  class Conversation {
+    +submit()
+    +startStopRecording()
+  }
+  class Profile
+  class AddFriendModal
+  class AdminModal
+  class "api.js" as Api {
+    +api(path, opts)
+    +openSocket(onEvent)
+  }
+}
+
+App *-- Login
+App *-- Sidebar
+App *-- Conversation
+App *-- Profile
+App *-- AddFriendModal
+App *-- AdminModal
+App ..> Api
+@enduml

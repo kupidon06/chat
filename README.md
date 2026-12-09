@@ -1,0 +1,42 @@
+# Ma Messagerie — курсовая работа, вариант 5
+
+Django + Channels (WebSocket) · PostgreSQL · Redis · React (Vite) · Docker Compose.
+
+## Запуск
+    cp .env.example .env
+    docker compose -f docker-compose.yml -f docker-compose.local.yml up --build
+Приложение: http://localhost:8080 — администратор из `.env` (по умолчанию `admin` / `admin12345`, смените пароль).
+Админ создаёт пользователей через меню → «Администрирование» (или Django Admin: /admin/).
+
+## Déploiement production — https://chat.djengoo.com
+L'application rejoint le réseau Docker partagé `djengoo-network` et le gateway `central_nginx`
+(route `deploy/chat.conf` → `messenger-web:80`).
+
+Sur le serveur :
+    cd chat
+    ./.deploy.sh
+Le script synchronise le dépôt, construit les images, recrée les conteneurs, installe la route
+du gateway puis vérifie `https://chat.djengoo.com`.
+
+En local (accès direct http://localhost:8080) :
+    docker network create djengoo-network   # une seule fois
+    docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --build
+
+## Développement sans Docker
+    cd backend && pip install -r requirements.txt && python manage.py migrate && daphne config.asgi:application
+    cd frontend && npm install && npm run dev      # http://localhost:5173
+## Тесты
+    cd backend && python manage.py test            # 30 тестов
+
+## Возможности
+- профиль: аватар (загрузка), отображаемое имя и био;
+- переписка с любым пользователем — не обязательно быть другом или быть в сети;
+- ответ на конкретное сообщение, удаление «у себя» / «у всех», блокировка пользователя;
+- отправка файлов перетаскиванием (drag & drop) и вставкой из буфера, голосовые сообщения;
+- оформление в духе Telegram: обои с рисунком, тёмная тема, действия над сообщением при наведении.
+
+## Состав
+- `backend/` — Django-проект (`chat`: модели, services, REST, WebSocket, тесты)
+- `frontend/` — React-клиент
+- `docs/uml/*.puml` и `docs/uml/png/` — UML-диаграммы (PlantUML), `docs/screenshots/` — скриншоты
+- `docs/report.docx` — отчёт (при открытии в Word согласитесь обновить поля — построится «Содержание»)

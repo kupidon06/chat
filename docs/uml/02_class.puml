@@ -1,0 +1,71 @@
+@startuml
+title Диаграмма классов: серверная часть (Django)
+skinparam classAttributeIconSize 0
+package "chat.models" {
+  class User {
+    +username: str
+    +password: str (хеш)
+    +first_name: str
+    +status: Status {active, inactive}
+    +bio: str
+    +color: str
+    +is_staff: bool
+    +is_active: bool
+    +display_name(): str
+  }
+  class Friendship {
+    +owner: User
+    +friend: User
+    +created_at: datetime
+  }
+  class Connection {
+    +caller: User
+    +callee: User
+    +started_at: datetime
+    +ended_at: datetime
+    +is_open: bool
+    +involves(user_id): bool
+    +other(user_id): int
+  }
+  class Message {
+    +connection: Connection
+    +sender: User
+    +recipient: User
+    +text: str
+    +file: FileField
+    +file_name: str
+    +file_size: int
+    +file_kind: Kind {"", file, image, audio}
+    +created_at: datetime
+    +is_between(a, b): bool
+  }
+}
+package "chat.services" <<модуль бизнес-логики>> {
+  class Services {
+    +notify(user_ids, payload)
+    +broadcast_presence(user)
+    +open_connection_of(user_id): Connection
+    +is_busy(user_id): bool
+    +request_connection(caller, callee_id): Connection
+    +close_connection(user, connection_id): Connection
+    +set_status(user, status): User
+    +create_message(sender, recipient_id, text, upload): Message
+    +history(user_id, peer_id, limit): list
+  }
+  class ServiceError {
+    +code: str
+    +message: str
+    +status: int
+  }
+}
+User "1" -- "*" Friendship : owner
+User "1" -- "*" Friendship : friend
+User "1" -- "*" Connection : caller
+User "1" -- "*" Connection : callee
+Connection "1" o-- "*" Message
+User "1" -- "*" Message : sender / recipient
+Services ..> Connection
+Services ..> Message
+Services ..> Friendship
+Services ..> ServiceError
+@enduml

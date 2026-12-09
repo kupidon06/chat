@@ -1,0 +1,37 @@
+@startuml
+title Диаграмма компонентов
+skinparam componentStyle rectangle
+actor Пользователь
+package "Клиент (браузер)" {
+  [React SPA\n(Vite, i18n, тёмная тема)] as SPA
+  [api.js\nREST + WebSocket] as API
+}
+package "Контейнер frontend (nginx)" {
+  [Статика SPA] as Static
+  [Reverse proxy] as Proxy
+}
+package "Контейнер backend (Daphne / ASGI)" {
+  [Django REST API\n(views, serializers)] as REST
+  [Channels Consumer\n(WebSocket)] as WSC
+  [services\n(бизнес-логика)] as SVC
+  [Django ORM] as ORM
+  [Django Admin] as ADM
+}
+database "PostgreSQL" as PG
+queue "Redis\n(Channel Layer)" as RD
+folder "Том media\n(вложения)" as MEDIA
+Пользователь --> SPA
+SPA --> API
+API --> Proxy : HTTP /api, WS /ws
+Proxy --> Static
+Proxy --> REST
+Proxy --> WSC
+REST --> SVC
+WSC --> SVC
+SVC --> ORM
+ORM --> PG
+SVC --> RD : group_send
+RD --> WSC : push
+REST --> MEDIA
+ADM --> ORM
+@enduml

@@ -1,0 +1,49 @@
+@startuml
+title Диаграмма последовательности: UC5 «Обмен сообщениями»
+actor "Пользователь A" as A
+participant "React A" as UA
+participant "ConnectionsView /\nMessagesView" as API
+participant "services" as S
+database PostgreSQL as DB
+queue "Redis (Channel Layer)" as R
+participant "React B\n(WebSocket)" as UB
+actor "Пользователь B" as B
+
+A -> UA : «Установить соединение»
+UA -> API : POST /api/connections/ {callee: B}
+API -> S : request_connection(A, B)
+S -> DB : SELECT … FOR UPDATE (A, B)\nпроверка: друг, активен, свободен
+S -> DB : INSERT chat_connection
+S -> R : group_send(A, B): connection opened
+R --> UA : {event: connection}
+R --> UB : {event: connection}
+API --> UA : 201
+
+A -> UA : ввод текста, «Отправить»
+UA -> API : POST /api/messages/ {to: B, text}
+API -> S : create_message(A, B, text)
+S -> DB : есть открытое соединение A–B?
+S -> DB : INSERT chat_message
+S -> R : group_send(A, B): message
+R --> UB : {event: message}
+UB --> B : новое сообщение
+R --> UA : {event: message}
+
+== Передача файла ==
+A -> UA : выбрать файл
+UA -> API : POST /api/messages/ (multipart: to, file)
+API -> S : create_message(A, B, "", file)
+S -> DB : сохранить файл в MEDIA_ROOT, INSERT chat_message
+S -> R : group_send: message{file}
+R --> UB : {event: message, file:{url,name,size,kind}}
+UB -> API : GET /api/messages/<id>/file/?token=…
+API --> UB : файл (только отправитель и получатель)
+
+== Завершение ==
+A -> UA : «Завершить соединение»
+UA -> API : POST /api/connections/<id>/close/
+API -> S : close_connection(A)
+S -> DB : UPDATE is_open=false
+S -> R : connection closed (A, B)
+R --> UB : {event: connection, state: closed}
+@enduml

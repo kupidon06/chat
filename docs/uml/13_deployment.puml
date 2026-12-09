@@ -1,0 +1,29 @@
+@startuml
+title Диаграмма развёртывания (Docker Compose)
+node "Компьютер пользователя" {
+  node "Браузер" {
+    artifact "React SPA"
+  }
+}
+node "Сервер / Docker host" {
+  node "контейнер frontend\nnginx:alpine :8080" as F {
+    artifact "dist/ (статика)"
+    artifact "nginx.conf"
+  }
+  node "контейнер backend\npython:3.12 + Daphne :8000" as B {
+    artifact "Django-проект (chat, config)"
+  }
+  node "контейнер db\npostgres:16" as D {
+    database "messenger"
+  }
+  node "контейнер redis\nredis:7" as R
+  folder "volume media" as M
+  folder "volume pgdata" as P
+}
+"React SPA" --> F : HTTP/WebSocket :8080
+F --> B : proxy_pass /api, /ws
+B --> D : TCP 5432 (psycopg)
+B --> R : TCP 6379 (channels_redis)
+B --> M : файлы вложений
+D --> P
+@enduml

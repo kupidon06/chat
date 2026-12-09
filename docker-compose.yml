@@ -1,0 +1,69 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: messenger-db
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-messenger}
+      POSTGRES_USER: ${POSTGRES_USER:-messenger}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-messenger}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 3s
+      retries: 20
+    networks:
+      djengoo-network:
+        aliases: [messenger-db]
+
+  redis:
+    image: redis:7-alpine
+    container_name: messenger-redis
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      retries: 20
+    networks:
+      djengoo-network:
+        aliases: [messenger-redis]
+
+  backend:
+    build: ./backend
+    container_name: messenger-api
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-messenger}
+      POSTGRES_USER: ${POSTGRES_USER:-messenger}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-messenger}
+      POSTGRES_HOST: messenger-db
+      REDIS_URL: redis://messenger-redis:6379/0
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-dev-only-secret-change-me}
+      DJANGO_SUPERUSER_USERNAME: ${DJANGO_SUPERUSER_USERNAME:-admin}
+      DJANGO_SUPERUSER_PASSWORD: ${DJANGO_SUPERUSER_PASSWORD:-admin12345}
+      DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-chat.djengoo.com,localhost,127.0.0.1}
+      DJANGO_CSRF_ORIGINS: ${DJANGO_CSRF_ORIGINS:-https://chat.djengoo.com}
+      MEDIA_ROOT: /data/media
+    volumes: [media:/data/media]
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    networks:
+      djengoo-network:
+        aliases: [messenger-api]
+
+  frontend:
+    build: ./frontend
+    container_name: messenger-web
+    expose: ["80"]
+    depends_on: [backend]
+    networks:
+      djengoo-network:
+        aliases:
+          - messenger-web
+          - chat.djengoo.com
+
+volumes:
+  pgdata:
+  media:
+
+networks:
+  djengoo-network:
+    external: true

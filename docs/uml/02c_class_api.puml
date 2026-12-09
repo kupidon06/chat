@@ -1,0 +1,84 @@
+@startuml
+title Диаграмма классов: слой API и WebSocket
+skinparam classAttributeIconSize 0
+left to right direction
+class Services <<chat.services>>
+package "chat.views (REST API)" {
+  class LoginView {
+    +post()
+  }
+  class LogoutView {
+    +post()
+  }
+  class MeView {
+    +get()
+    +patch()
+  }
+  class UserSearchView {
+    +get()
+  }
+  class FriendsView {
+    +get()
+    +post()
+  }
+  class FriendDetailView {
+    +delete(pk)
+  }
+  class ConnectionsView {
+    +get()
+    +post()
+  }
+  class ConnectionCloseView {
+    +post(pk)
+  }
+  class MessagesView {
+    +get()
+    +post()
+  }
+  class MessageFileView {
+    +get(pk)
+  }
+  class AdminUserViewSet {
+    +list()
+    +create()
+    +partial_update()
+    +destroy()
+  }
+}
+package "chat.consumers (WebSocket)" {
+  class ChatConsumer {
+    +connect()
+    +disconnect(code)
+    +receive_json(content)
+    +push(event)
+  }
+}
+package "chat.serializers" {
+  class UserSerializer
+  class MessageSerializer
+  class ConnectionSerializer
+  class AdminUserSerializer
+}
+class QueryTokenAuthentication {
+  +authenticate(request)
+}
+
+package "chat.serializers" {
+  class UserSerializer
+  class MessageSerializer
+  class ConnectionSerializer
+  class AdminUserSerializer
+}
+FriendsView ..> Services
+ConnectionsView ..> Services
+ConnectionCloseView ..> Services
+MessagesView ..> Services
+MeView ..> Services
+LogoutView ..> Services
+ChatConsumer ..> Services
+LoginView ..> UserSerializer
+AdminUserViewSet ..> AdminUserSerializer
+QueryTokenAuthentication <.. LoginView
+Services ..> MessageSerializer
+Services ..> UserSerializer
+@enduml

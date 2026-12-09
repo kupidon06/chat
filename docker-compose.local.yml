@@ -1,0 +1,13 @@
+# ============================================================
+# Override LOCAL (dev) — ajoute l'accès direct http://localhost:8080
+# La config de base est celle de production (réseau djengoo-network,
+# accès via le gateway central https://chat.djengoo.com).
+#
+# Utilisation :
+#   docker network create djengoo-network   # une seule fois
+#   docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --build
+# ============================================================
+services:
+  frontend:
+    ports:
+      - "8080:80"

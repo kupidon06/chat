@@ -1,0 +1,36 @@
+@startuml
+title Диаграмма вариантов использования
+left to right direction
+skinparam packageStyle rectangle
+actor "Администратор" as Admin
+actor "Пользователь" as User
+
+rectangle "Система обмена сообщениями" {
+  usecase "UC0. Войти в систему\n(логин и пароль)" as UC0
+  usecase "UC1. Зарегистрировать\nпользователя" as UC1
+  usecase "UC2. Сформировать\nсписок друзей" as UC2
+  usecase "UC3. Перейти в\nактивное состояние" as UC3
+  usecase "UC4. Перейти в\nнеактивное состояние" as UC4
+  usecase "UC5. Обмен сообщениями" as UC5
+  usecase "Установить соединение\nс активным пользователем" as UC5a
+  usecase "Отправить текстовое сообщение" as UC5b
+  usecase "Передать файл /\nголосовое сообщение" as UC5c
+  usecase "Завершить соединение" as UC5d
+}
+Admin --> UC0
+Admin --> UC1
+User --> UC0
+User --> UC2
+User --> UC3
+User --> UC4
+User --> UC5
+UC5 ..> UC5a : <<include>>
+UC5b ..> UC5 : <<extend>>
+UC5c ..> UC5 : <<extend>>
+UC5d ..> UC5 : <<extend>>
+UC4 ..> UC5d : <<include>>\n(если есть соединение)
+note right of UC5a
+  Соединение устанавливается, только если
+  вызываемый пользователь активен и не занят
+end note
+@enduml

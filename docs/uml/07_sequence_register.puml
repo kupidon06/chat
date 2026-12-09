@@ -1,0 +1,16 @@
+@startuml
+title Диаграмма последовательности: UC1 «Зарегистрировать пользователя»
+actor Администратор
+participant "React" as UI
+participant "AdminUserViewSet" as API
+database "PostgreSQL" as DB
+Администратор -> UI : заполнить форму, «Создать»
+UI -> API : POST /api/admin/users/ {username, first_name, password}
+API -> API : IsAdminUser (проверка is_staff)
+API -> DB : INSERT chat_user (пароль — хеш)
+DB --> API : id
+API --> UI : 201 Created
+UI -> API : GET /api/admin/users/
+API --> UI : список пользователей
+UI --> Администратор : новый пользователь в списке
+@enduml

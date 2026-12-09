@@ -1,0 +1,16 @@
+@startuml
+title Диаграмма последовательности: UC2 «Сформировать список друзей»
+actor Пользователь
+participant "React" as UI
+participant "UserSearchView / FriendsView" as API
+database PostgreSQL as DB
+Пользователь -> UI : ввод строки поиска
+UI -> API : GET /api/users/?q=…
+API -> DB : SELECT chat_user WHERE username ILIKE …
+API --> UI : список (+ is_friend)
+Пользователь -> UI : «Добавить»
+UI -> API : POST /api/friends/ {user_id}
+API -> DB : INSERT chat_friendship (get_or_create)
+API --> UI : 201 {друг}
+UI --> Пользователь : друг появился в списке диалогов
+@enduml
