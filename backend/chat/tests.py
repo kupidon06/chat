@@ -244,6 +244,21 @@ class ApiTests(TestCase):
         self.assertEqual(r["Content-Range"], "bytes 2-5/10")
         self.assertEqual(r["Accept-Ranges"], "bytes")
 
+    def test_audio_is_transcoded_to_m4a(self):
+        import io
+        import wave
+
+        buffer = io.BytesIO()
+        with wave.open(buffer, "wb") as wav:
+            wav.setnchannels(1)
+            wav.setsampwidth(2)
+            wav.setframerate(8000)
+            wav.writeframes(b"\x00\x00" * 800)
+        upload = SimpleUploadedFile("voice.wav", buffer.getvalue(), content_type="audio/wav")
+        data = self.a.post("/api/messages/", {"to": self.bob.pk, "file": upload}).data
+        self.assertEqual(data["file"]["kind"], "audio")
+        self.assertTrue(data["file"]["name"].endswith(".m4a"))
+
     def test_chats_include_strangers_with_history(self):
         self.c.post("/api/messages/", {"to": self.alice.pk, "text": "coucou"})
         rows = {r["username"]: r for r in self.a.get("/api/chats/").data}

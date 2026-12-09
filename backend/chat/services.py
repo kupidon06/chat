@@ -1,7 +1,12 @@
 """Logique métier : statuts, connexions, messages, blocages et diffusion temps réel."""
+import os
+import subprocess
+import tempfile
+
 from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
 from django.conf import settings
+from django.core.files.base import ContentFile
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
@@ -11,13 +16,87 @@ from .models import (Block, Connection, Friendship, Group, GroupMember, GroupMes
 from .serializers import (ConnectionSerializer, GroupMessageSerializer, MessageSerializer,
                           UserSerializer)
 
+try:
+    import imageio_ffmpeg
+
+    FFMPEG_BIN = imageio_ffmpeg.get_ffmpeg_exe()
+except Exception:  # binaire système en secours
+    FFMPEG_BIN = "ffmpeg"
+
 IMAGE_TYPES = {"image/png", "image/jpeg", "image/gif", "image/webp"}
+# Formats audio déjà lus partout (iOS inclus) : pas besoin de reconvertir.
+NATIVE_AUDIO_EXT = {".m4a", ".mp4", ".aac", ".mp3"}
+NATIVE_AUDIO_TYPES = {"audio/mp4", "audio/x-m4a", "audio/aac", "audio/mpeg"}
 
 
 class ServiceError(Exception):
     def __init__(self, code, message, status=400):
         super().__init__(message)
         self.code, self.message, self.status = code, message, status
+
+
+def _ffmpeg_to_m4a(source_path):
+    """Convertit un fichier audio en M4A/AAC. Retourne les octets ou None en cas d'échec."""
+    target_path = source_path + ".m4a"
+    try:
+        result = subprocess.run(
+            [FFMPEG_BIN, "-y", "-i", source_path, "-vn", "-c:a", "aac", "-b:a", "96k",
+             "-movflags", "+faststart", target_path],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120,
+        )
+        if result.returncode != 0 or not os.path.exists(target_path):
+            return None
+        with open(target_path, "rb") as handle:
+            return handle.read()
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def audio_needs_conversion(name, content_type):
+    extension = os.path.splitext(name or "")[1].lower()
+    return extension not in NATIVE_AUDIO_EXT and (content_type or "").lower() not in NATIVE_AUDIO_TYPES
+
+
+def transcode_upload(upload):
+    """Retourne (nom, ContentFile, taille) en M4A, ou None si conversion inutile/impossible."""
+    if not audio_needs_conversion(upload.name, upload.content_type):
+        return None
+    extension = os.path.splitext(upload.name or "")[1].lower() or ".bin"
+    try:
+        with tempfile.TemporaryDirectory() as folder:
+            source = os.path.join(folder, "input" + extension)
+            with open(source, "wb") as handle:
+                for chunk in upload.chunks():
+                    handle.write(chunk)
+            data = _ffmpeg_to_m4a(source)
+    finally:
+        try:
+            upload.seek(0)
+        except (AttributeError, OSError):
+            pass
+    if not data:
+        return None
+    base = os.path.splitext(upload.name or "voice")[0][:240] or "voice"
+    name = base + ".m4a"
+    return name, ContentFile(data), len(data)
+
+
+def transcode_field(field):
+    """Convertit un FieldFile existant en M4A. Retourne un ContentFile ou None."""
+    if not field or not audio_needs_conversion(field.name, ""):
+        return None
+    if field.name.lower().endswith(".m4a"):
+        return None
+    try:
+        with tempfile.TemporaryDirectory() as folder:
+            source = os.path.join(folder, "input" + (os.path.splitext(field.name)[1].lower() or ".bin"))
+            with field.open("rb") as handle, open(source, "wb") as target:
+                for chunk in iter(lambda: handle.read(65536), b""):
+                    target.write(chunk)
+            data = _ffmpeg_to_m4a(source)
+    except (OSError, ValueError):
+        return None
+    return ContentFile(data) if data else None
 
 
 # ---- diffusion -------------------------------------------------------------
@@ -178,8 +257,14 @@ def create_message(sender, recipient_id, text="", upload=None, reply_to_id=None)
         ctype = (upload.content_type or "").lower()
         msg.file_kind = (Message.Kind.IMAGE if ctype in IMAGE_TYPES
                          else Message.Kind.AUDIO if ctype.startswith("audio/") else Message.Kind.FILE)
-        msg.file_name, msg.file_size = upload.name[:255], upload.size
-        msg.file.save(upload.name, upload, save=False)
+        converted = transcode_upload(upload) if msg.file_kind == Message.Kind.AUDIO else None
+        if converted:
+            name, content, size = converted
+            msg.file_name, msg.file_size = name[:255], size
+            msg.file.save(name, content, save=False)
+        else:
+            msg.file_name, msg.file_size = upload.name[:255], upload.size
+            msg.file.save(upload.name, upload, save=False)
     msg.save()
     notify([sender.pk, recipient_id], {"event": "message", "message": MessageSerializer(msg).data})
     return msg
@@ -404,8 +489,14 @@ def create_group_message(sender, group_id, text="", upload=None, reply_to_id=Non
         ctype = (upload.content_type or "").lower()
         msg.file_kind = (Message.Kind.IMAGE if ctype in IMAGE_TYPES
                          else Message.Kind.AUDIO if ctype.startswith("audio/") else Message.Kind.FILE)
-        msg.file_name, msg.file_size = upload.name[:255], upload.size
-        msg.file.save(upload.name, upload, save=False)
+        converted = transcode_upload(upload) if msg.file_kind == Message.Kind.AUDIO else None
+        if converted:
+            name, content, size = converted
+            msg.file_name, msg.file_size = name[:255], size
+            msg.file.save(name, content, save=False)
+        else:
+            msg.file_name, msg.file_size = upload.name[:255], upload.size
+            msg.file.save(upload.name, upload, save=False)
     msg.save()
     notify(group_member_ids(group),
            {"event": "group_message", "group": group.pk,

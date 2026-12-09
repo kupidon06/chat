@@ -31,7 +31,7 @@ En local (accès direct http://localhost:8080) :
     cd backend && pip install -r requirements.txt && python manage.py migrate && daphne config.asgi:application
     cd frontend && npm install && npm run dev      # http://localhost:5173
 ## Тесты
-    cd backend && python manage.py test            # 37 тестов
+    cd backend && python manage.py test            # 39 тестов
 
 ## Возможности
 - профиль: аватар (загрузка), отображаемое имя и био;
@@ -39,7 +39,8 @@ En local (accès direct http://localhost:8080) :
 - ответ на конкретное сообщение, удаление «у себя» / «у всех», блокировка пользователя;
 - отправка файлов перетаскиванием (drag & drop) и вставкой из буфера, голосовые сообщения;
 - группы: создание, добавление/удаление участников, переименование (создатель), выход;
-- аудиозвонки WebRTC (входящий/исходящий, принять/отклонить, микрофон, завершение);
+- аудиозвонки WebRTC + relais TURN (coturn), входящий/исходящий, микрофон, завершение;
+- голосовые сообщения автоматически конвертируются в M4A/AAC (ffmpeg) для совместимости с iPhone;
 - оформление в духе Telegram: тёмная тема по умолчанию, обои с рисунком, панель навигации, профиль, поиск по чату.
 
 ## Состав

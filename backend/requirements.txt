@@ -5,3 +5,4 @@ channels-redis>=4.2
 daphne>=4.1
 whitenoise>=6.6
 psycopg[binary]>=3.2
+imageio-ffmpeg>=0.5
