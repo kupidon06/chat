@@ -345,3 +345,5 @@ input,textarea,select,.input,.search input,.finder input,.box textarea{font-size
 .callbtn.decline{background:#e04a4a}
 .callbtn.muted{background:#d99b2b}
 .call-screen audio{display:none}
+.callbtn.attention{background:#1d7bf0}
+@media(max-width:380px){.call-buttons{gap:18px}.callbtn{width:68px;height:68px;font-size:10px}}

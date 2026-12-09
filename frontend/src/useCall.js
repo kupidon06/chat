@@ -3,6 +3,15 @@ import { useCallback, useRef, useState } from "react";
 const ICE_SERVERS = [{
   urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"],
 }];
+// TURN optionnel (variables au build : VITE_TURN_URL / VITE_TURN_USER / VITE_TURN_PASS)
+const TURN_URL = import.meta.env?.VITE_TURN_URL;
+if (TURN_URL) {
+  ICE_SERVERS.push({
+    urls: TURN_URL,
+    username: import.meta.env.VITE_TURN_USER,
+    credential: import.meta.env.VITE_TURN_PASS,
+  });
+}
 
 const newId = () => (crypto.randomUUID
   ? crypto.randomUUID()
@@ -18,7 +27,7 @@ export default function useCall({ socket, toast, t }) {
   callRef.current = call;
 
   const pcRef = useRef(null), localRef = useRef(null), audioRef = useRef(null);
-  const pending = useRef([]), timer = useRef(null), started = useRef(0);
+  const pending = useRef([]), candidates = useRef(new Map()), timer = useRef(null), started = useRef(0);
 
   const send = useCallback((obj) => socket.current?.send(obj), [socket]);
 
@@ -30,12 +39,24 @@ export default function useCall({ socket, toast, t }) {
     localRef.current?.getTracks().forEach((track) => track.stop());
     localRef.current = null;
     pending.current = [];
+    candidates.current.clear();
     started.current = 0;
     if (notifyAction && current) {
       send({ type: "call", to: current.peer.id, action: notifyAction, call_id: current.id });
     }
     setCall(null);
   }, [send]);
+
+  const queueCandidate = (callId, candidate) => {
+    const list = candidates.current.get(callId) || [];
+    list.push(candidate);
+    candidates.current.set(callId, list);
+  };
+  const flushCandidates = (callId, pc) => {
+    const list = candidates.current.get(callId) || [];
+    list.forEach((candidate) => pc.addIceCandidate(candidate).catch(() => {}));
+    candidates.current.delete(callId);
+  };
 
   const makePeer = useCallback((peerId, callId) => {
     const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
@@ -50,12 +71,14 @@ export default function useCall({ socket, toast, t }) {
         audioRef.current.play?.().catch(() => {});
       }
     };
-    pc.onconnectionstatechange = () => {
-      if (pcRef.current && pc.connectionState === "failed") {
+    const onFailed = () => {
+      if (pcRef.current === pc && (pc.iceConnectionState === "failed" || pc.connectionState === "failed")) {
         cleanup("end");
         toast(t("callFailed"));
       }
     };
+    pc.onconnectionstatechange = onFailed;
+    pc.oniceconnectionstatechange = onFailed;
     pcRef.current = pc;
     return pc;
   }, [cleanup, send, t, toast]);
@@ -103,6 +126,7 @@ export default function useCall({ socket, toast, t }) {
       await pc.setRemoteDescription(new RTCSessionDescription(current.sdp));
       pending.current.forEach((candidate) => pc.addIceCandidate(candidate).catch(() => {}));
       pending.current = [];
+      flushCandidates(current.id, pc);
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
       send({
@@ -148,6 +172,18 @@ export default function useCall({ socket, toast, t }) {
       return;
     }
 
+    // Les candidats ICE peuvent arriver avant l'acceptation : on les met en file par appel.
+    if (action === "ice") {
+      if (!event.candidate) return;
+      const pc = pcRef.current;
+      if (pc?.remoteDescription && callRef.current?.id === id) {
+        pc.addIceCandidate(event.candidate).catch(() => {});
+      } else {
+        queueCandidate(id, event.candidate);
+      }
+      return;
+    }
+
     const current = callRef.current;
     if (!current || current.id !== id) return;
 
@@ -156,6 +192,7 @@ export default function useCall({ socket, toast, t }) {
         await pcRef.current?.setRemoteDescription(new RTCSessionDescription(event.sdp));
         pending.current.forEach((candidate) => pcRef.current?.addIceCandidate(candidate).catch(() => {}));
         pending.current = [];
+        flushCandidates(current.id, pcRef.current);
         clearTimeout(timer.current);
         started.current = Date.now();
         setCall({ ...current, state: "active", startedAt: Date.now() });
@@ -163,11 +200,6 @@ export default function useCall({ socket, toast, t }) {
         cleanup("end");
         toast(t("callFailed"));
       }
-    } else if (action === "ice") {
-      if (!event.candidate) return;
-      const pc = pcRef.current;
-      if (pc?.remoteDescription) pc.addIceCandidate(event.candidate).catch(() => {});
-      else pending.current.push(event.candidate);
     } else if (action === "end") {
       cleanup();
       toast(t("callEnded"));

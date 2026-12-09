@@ -3,6 +3,7 @@ import { Avatar, Icon, formatClock } from "./ui.jsx";
 
 export default function CallOverlay({ call, t, audioRef, onAccept, onDecline, onHangup, onMute }) {
   const [tick, setTick] = useState(0);
+  const [needsSound, setNeedsSound] = useState(false);
   const active = call?.state === "active";
 
   useEffect(() => {
@@ -12,8 +13,13 @@ export default function CallOverlay({ call, t, audioRef, onAccept, onDecline, on
   }, [active]);
 
   useEffect(() => {
-    if (audioRef.current) audioRef.current.play?.().catch(() => {});
-  }, [call?.state, audioRef]);
+    if (!active || !audioRef.current) { setNeedsSound(false); return; }
+    audioRef.current.play?.().catch(() => setNeedsSound(true));
+  }, [active, audioRef]);
+
+  const enableSound = () => {
+    audioRef.current?.play?.().then(() => setNeedsSound(false)).catch(() => {});
+  };
 
   if (!call) return null;
   const incoming = call.state === "incoming";
@@ -43,6 +49,9 @@ export default function CallOverlay({ call, t, audioRef, onAccept, onDecline, on
             <button type="button" className={`callbtn${call.muted ? " muted" : ""}`} onClick={onMute}>
               <Icon name={call.muted ? "micOff" : "mic"} /><span>{call.muted ? t("unmute") : t("mute")}</span>
             </button>
+            <button type="button" className={`callbtn${needsSound ? " attention" : ""}`} onClick={enableSound}>
+              <Icon name="volume" /><span>{t("sound")}</span>
+            </button>
             <button type="button" className="callbtn decline" onClick={onHangup}>
               <Icon name="phoneOff" /><span>{t("hangup")}</span>
             </button>
@@ -50,7 +59,6 @@ export default function CallOverlay({ call, t, audioRef, onAccept, onDecline, on
         )}
       </div>
 
-      <audio ref={audioRef} autoPlay playsInline />
     </div>
   );
 }
