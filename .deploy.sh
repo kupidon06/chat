@@ -33,7 +33,7 @@ docker compose build
 docker compose up -d --remove-orphans
 
 echo "=== 5. Configuration du gateway central ==="
-if [ -d "$GATEWAY" ]; then
+if [ "${DEPLOY_GATEWAY:-0}" = "1" ] && [ -d "$GATEWAY" ]; then
   mkdir -p "$GATEWAY/conf.d/prod"
   cp deploy/chat.conf "$GATEWAY/conf.d/prod/chat.conf"
   if ! grep -q 'conf.d/prod/chat.conf' "$GATEWAY/docker-compose.yml"; then
@@ -42,7 +42,7 @@ if [ -d "$GATEWAY" ]; then
   fi
   (cd "$GATEWAY" && docker compose up -d --force-recreate nginx)
 else
-  echo "!! Gateway introuvable dans $GATEWAY (définir GATEWAY_DIR) — étape ignorée."
+  echo "Gateway non modifié (par défaut). Pour activer : DEPLOY_GATEWAY=1 ./.deploy.sh"
 fi
 
 echo "=== 6. Vérifications ==="
