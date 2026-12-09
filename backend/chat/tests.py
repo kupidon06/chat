@@ -235,6 +235,15 @@ class ApiTests(TestCase):
         self.assertEqual(Report.objects.count(), 1)
         self.assertEqual(self.a.post("/api/reports/", {"user_id": self.alice.pk}, format="json").status_code, 400)
 
+    def test_file_range_request(self):
+        up = SimpleUploadedFile("a.bin", b"0123456789", content_type="audio/webm")
+        url = self.a.post("/api/messages/", {"to": self.bob.pk, "file": up}).data["file"]["url"]
+        r = self.b.get(url, HTTP_RANGE="bytes=2-5")
+        self.assertEqual(r.status_code, 206)
+        self.assertEqual(r.content, b"2345")
+        self.assertEqual(r["Content-Range"], "bytes 2-5/10")
+        self.assertEqual(r["Accept-Ranges"], "bytes")
+
     def test_chats_include_strangers_with_history(self):
         self.c.post("/api/messages/", {"to": self.alice.pk, "text": "coucou"})
         rows = {r["username"]: r for r in self.a.get("/api/chats/").data}

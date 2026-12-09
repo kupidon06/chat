@@ -392,7 +392,7 @@ export default function App() {
         onSaved={(u) => setMe((old) => ({ ...old, ...u }))} />}
       {modal === "admin" && <AdminModal t={t} toast={toast} onClose={() => setModal(null)} />}
 
-      <audio ref={audioRef} autoPlay playsInline style={{ display: "none" }} />
+      <audio ref={audioRef} autoPlay playsInline className="sr-audio" />
       {call && <CallOverlay call={call} t={t} audioRef={audioRef}
         onAccept={accept} onDecline={decline} onHangup={hangup} onMute={toggleMute} />}
       {!online && <div className="offline" role="alert">{t("offline")}</div>}

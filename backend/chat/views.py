@@ -1,8 +1,10 @@
 import mimetypes
+import re
 
 from django.contrib.auth import authenticate
 from django.db.models import Q
-from django.http import FileResponse
+from django.http import FileResponse, HttpResponse
+from django.utils.http import content_disposition_header
 from rest_framework import status as http
 from rest_framework import viewsets
 from rest_framework.authtoken.models import Token
@@ -18,6 +20,34 @@ from .serializers import (AdminUserSerializer, ConnectionSerializer, GroupMessag
 
 def fail(err):
     return Response({"code": err.code, "detail": err.message}, status=err.status)
+
+
+def serve_upload(request, field, ctype, inline, filename):
+    """Sert un fichier avec support des requêtes HTTP Range (lecture audio/vidéo sur iOS)."""
+    size = field.size
+    range_header = (request.headers.get("Range") or "").strip()
+    match = re.match(r"bytes=(\d*)-(\d*)$", range_header)
+    if match and (match.group(1) or match.group(2)):
+        start = int(match.group(1)) if match.group(1) else 0
+        end = int(match.group(2)) if match.group(2) else size - 1
+        if start >= size or start > end:
+            response = HttpResponse(status=416)
+            response["Content-Range"] = f"bytes */{size}"
+            return response
+        end = min(end, size - 1)
+        length = end - start + 1
+        with field.open("rb") as handle:
+            handle.seek(start)
+            data = handle.read(length)
+        response = HttpResponse(data, status=206, content_type=ctype)
+        response["Content-Range"] = f"bytes {start}-{end}/{size}"
+    else:
+        response = FileResponse(field.open("rb"), content_type=ctype,
+                                as_attachment=not inline, filename=filename)
+    response["Accept-Ranges"] = "bytes"
+    response["Content-Disposition"] = content_disposition_header(not inline, filename)
+    response["X-Content-Type-Options"] = "nosniff"
+    return response
 
 
 def serialize_users(users, request, **extra):
@@ -283,9 +313,7 @@ class MessageFileView(APIView):
                        or guessed in ("application/pdf", "text/plain"))
         inline = inline_kind and not download
         ctype = guessed if inline_kind else "application/octet-stream"
-        response = FileResponse(msg.file.open("rb"), content_type=ctype,
-                                as_attachment=not inline, filename=msg.file_name)
-        response["X-Content-Type-Options"] = "nosniff"
+        response = serve_upload(request, msg.file, ctype, inline, msg.file_name)
         if inline:
             response["Cache-Control"] = "private, max-age=3600"
         return response
@@ -425,9 +453,7 @@ class GroupMessageFileView(APIView):
                        or guessed in ("application/pdf", "text/plain"))
         inline = inline_kind and not download
         ctype = guessed if inline_kind else "application/octet-stream"
-        response = FileResponse(msg.file.open("rb"), content_type=ctype,
-                                as_attachment=not inline, filename=msg.file_name)
-        response["X-Content-Type-Options"] = "nosniff"
+        response = serve_upload(request, msg.file, ctype, inline, msg.file_name)
         if inline:
             response["Cache-Control"] = "private, max-age=3600"
         return response

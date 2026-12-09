@@ -98,7 +98,28 @@ export function AudioPlayer({ f, t }) {
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const src = fileUrl(f.url);
-  const pct = duration ? Math.min(100, (time / duration) * 100) : 0;
+  const validDuration = Number.isFinite(duration) && duration > 0;
+  const pct = validDuration ? Math.min(100, (time / duration) * 100) : 0;
+  const clock = (value) => (Number.isFinite(value) && value >= 0 ? formatClock(value) : "--:--");
+
+  // Safari renvoie parfois Infinity/NaN : on force la résolution des métadonnées.
+  const syncDuration = () => {
+    const node = audio.current;
+    if (!node) return;
+    if (Number.isFinite(node.duration) && node.duration > 0) {
+      setDuration(node.duration);
+      return;
+    }
+    const onChange = () => {
+      if (Number.isFinite(node.duration) && node.duration > 0) {
+        setDuration(node.duration);
+        try { node.currentTime = 0; } catch { /* ignore */ }
+        node.removeEventListener("durationchange", onChange);
+      }
+    };
+    node.addEventListener("durationchange", onChange);
+    try { node.currentTime = 1e101; } catch { /* ignore */ }
+  };
 
   const toggle = () => {
     const node = audio.current;
@@ -108,7 +129,7 @@ export function AudioPlayer({ f, t }) {
   };
   const seek = (e) => {
     const node = audio.current;
-    if (!node || !duration) return;
+    if (!node || !validDuration) return;
     const rect = e.currentTarget.getBoundingClientRect();
     node.currentTime = ((e.clientX - rect.left) / rect.width) * duration;
   };
@@ -123,14 +144,15 @@ export function AudioPlayer({ f, t }) {
           <span style={{ width: pct + "%" }} />
         </div>
         <div className="voice-meta">
-          <span>{formatClock(playing ? time : duration)}</span>
+          <span>{clock(playing && validDuration ? time : duration)}</span>
         </div>
       </div>
       <audio ref={audio} src={src} preload="metadata"
-        onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || 0)}
+        onLoadedMetadata={syncDuration}
+        onDurationChange={syncDuration}
         onTimeUpdate={(e) => setTime(e.currentTarget.currentTime || 0)}
         onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}
-        onEnded={() => { setPlaying(false); setTime(0); }} hidden />
+        onEnded={() => { setPlaying(false); setTime(0); }} className="sr-audio" />
     </div>
   );
 }

@@ -353,3 +353,5 @@ input,textarea,select,.input,.search input,.finder input,.box textarea{font-size
 .recording{display:flex;align-items:center;gap:8px;margin-bottom:6px;padding:7px 14px;border-radius:16px;background:var(--surface);box-shadow:var(--shadow);color:var(--danger);font-size:14px}
 .recording .dot{width:9px;height:9px;border-radius:50%;background:var(--danger);animation:pulse 1s infinite}
 @keyframes pulse{50%{opacity:.25}}
+/* Lecteur audio réel mais invisible (Safari refuse parfois display:none) */
+.sr-audio{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
