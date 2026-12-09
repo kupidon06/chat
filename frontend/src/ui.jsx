@@ -22,6 +22,7 @@ const PATHS = {
   smile: ["circle:12,12,9", "M8 14s1.500 2 4 2 4-2 4-2M9 9h.01M15 9h.01"],
   camera: ["rect:3,3,18,18,5", "circle:12,12,4", "M17 7h.01"],
   mic: ["rect:9,3,6,11,3", "M5 11a7 7 0 0 0 14 0M12 18v3"],
+  micOff: "M3 3l18 18M9 9v3a3 3 0 0 0 5 2M15 9V6a3 3 0 0 0-6 0v1M5 11a7 7 0 0 0 10 6M12 18v3",
   send: "M21 3 10 14M21 3l-7 18-4-7-7-4z",
   play: "M8 5v14l11-7z",
   pause: "M7 5h3v14H7zM14 5h3v14h-3z",

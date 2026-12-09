@@ -330,3 +330,18 @@ input,textarea,select,.input,.search input,.finder input,.box textarea{font-size
   .ctx{width:100%;border-radius:20px 20px 0 0}
 }
 @media(hover:none){.msg{user-select:none;-webkit-user-select:none}}
+
+/* --- Appels audio --- */
+.call-screen{position:fixed;inset:0;z-index:45;display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:max(48px,10vh) 20px max(40px,7vh);background:radial-gradient(circle at 50% 15%,#26344f,#0a0d13 70%);color:#fff}
+.call-info{display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center}
+.call-info .avatar{--size:124px;box-shadow:0 12px 40px #0009}
+.call-info h2{font-size:24px;font-weight:600}
+.call-info p{color:#c3cddd;font-size:16px}
+.call-buttons{display:flex;gap:36px}
+.callbtn{width:78px;height:78px;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;background:#ffffff1c;color:#fff;font-size:11px}
+.callbtn:hover{filter:brightness(1.12)}
+.callbtn svg{width:28px;height:28px}
+.callbtn.accept{background:#1fae5a}
+.callbtn.decline{background:#e04a4a}
+.callbtn.muted{background:#d99b2b}
+.call-screen audio{display:none}

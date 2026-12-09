@@ -7,6 +7,8 @@ import Rail from "./Rail.jsx";
 import Sidebar from "./Sidebar.jsx";
 import Conversation from "./Conversation.jsx";
 import InfoPanel from "./InfoPanel.jsx";
+import useCall from "./useCall.js";
+import CallOverlay from "./CallOverlay.jsx";
 import { AddMembersModal, AdminModal, CreateGroupModal, MyProfileModal, NewChatModal } from "./Modals.jsx";
 
 const stored = (k, d) => { try { return localStorage.getItem(k) || d; } catch { return d; } };
@@ -48,6 +50,9 @@ export default function App() {
     toastTimer.current = setTimeout(() => setToastText(""), 2600);
   }, []);
   const fail = useCallback((e) => toast(errorText(t, e)), [t, toast]);
+
+  const { call, audioRef, startCall, accept, decline, hangup, toggleMute, handleEvent: onCallEvent } =
+    useCall({ socket, toast, t });
 
   const logoutLocal = useCallback(() => {
     socket.current?.close(); setToken(null);
@@ -211,6 +216,7 @@ export default function App() {
           markBlocked(other, ev.event === "blocked", ev.by === myId);
           break;
         }
+        case "call": onCallEvent(ev); break;
         case "typing": {
           const key = ev.group ? "g" + ev.group : "u" + ev.from;
           setTyping((x) => ({ ...x, [key]: Date.now() }));
@@ -222,7 +228,7 @@ export default function App() {
     }, () => !getToken());
     socket.current = sock;
     return () => sock.close();
-  }, [me?.id, appendMessage, loadAll, markBlocked]);
+  }, [me?.id, appendMessage, loadAll, markBlocked, onCallEvent]);
 
   // Chargement de l'historique
   useEffect(() => {
@@ -236,20 +242,6 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeKey, active?.kind, active?.id, fail]);
 
-  const peerId = conn ? (conn.caller === me?.id ? conn.callee : conn.caller) : null;
-  const connected = !!active && active.kind === "direct" && peerId === active.id;
-
-  async function toggleConnection() {
-    if (!active || active.kind !== "direct") return;
-    try {
-      if (connected) { await api(`/connections/${conn.id}/close/`, { method: "POST" }); toast(t("connClosed")); }
-      else {
-        if (!active.is_friend) { toast(t("err_not_friend")); return; }
-        await api("/connections/", { method: "POST", body: { callee: active.id } });
-        toast(t("connOpened"));
-      }
-    } catch (e) { fail(e); }
-  }
 
   const send = (text, replyTo) => {
     if (!active) return;
@@ -345,8 +337,7 @@ export default function App() {
 
         {active ? (
           <Conversation t={t} lang={lang} me={me} chat={active} messages={messages[activeKeyNow] || []}
-            typing={typingNow} connected={connected}
-            onToggleConnection={toggleConnection} onSend={send} onSendFile={sendFile}
+            typing={typingNow} onCall={startCall} onSend={send} onSendFile={sendFile}
             onTyping={() => socket.current?.send(active.kind === "group"
               ? { type: "typing", group: active.id } : { type: "typing", to: active.id })}
             onBack={() => { setActiveKey(null); setInfoOpen(false); }}
@@ -386,6 +377,8 @@ export default function App() {
         onSaved={(u) => setMe((old) => ({ ...old, ...u }))} />}
       {modal === "admin" && <AdminModal t={t} toast={toast} onClose={() => setModal(null)} />}
 
+      {call && <CallOverlay call={call} t={t} audioRef={audioRef}
+        onAccept={accept} onDecline={decline} onHangup={hangup} onMute={toggleMute} />}
       {!online && <div className="offline" role="alert">{t("offline")}</div>}
       {toastText && <div className="toast" role="status">{toastText}</div>}
     </>

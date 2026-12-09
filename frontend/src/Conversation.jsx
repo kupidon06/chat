@@ -78,8 +78,8 @@ function Bubble({ t, lang, me, chat, m, first, last, mine, query, hit, onContext
 }
 
 export default function Conversation({
-  t, lang, me, chat, messages, typing, typingLabel, connected,
-  onToggleConnection, onSend, onSendFile, onTyping, onBack, onToggleInfo, infoOpen, toast,
+  t, lang, me, chat, messages, typing, typingLabel,
+  onCall, onSend, onSendFile, onTyping, onBack, onToggleInfo, infoOpen, toast,
   onDelete, onBlock, onUnblock, onReport,
 }) {
   const [text, setText] = useState("");
@@ -182,7 +182,7 @@ export default function Conversation({
 
   const status = typing ? typingLabel || t("typing")
     : group ? `${chat.member_count || (chat.members || []).length} ${t("members")}`
-    : connected ? t("inConnection") : chat.busy ? t("busy") : chat.status === "active" ? t("active") : t("inactive");
+    : chat.busy ? t("busy") : chat.status === "active" ? t("active") : t("inactive");
 
   const closeFind = () => { setFinding(false); setFindQuery(""); };
 
@@ -201,9 +201,8 @@ export default function Conversation({
           </span>
         </button>
         {!group && (
-          <button className={`icon${connected ? " hangup" : ""}`} onClick={onToggleConnection}
-            aria-label={connected ? t("disconnect") : t("connect")} title={connected ? t("disconnect") : t("connect")}>
-            <Icon name={connected ? "phoneOff" : "phone"} />
+          <button className="icon" onClick={() => onCall(chat)} aria-label={t("call")} title={t("call")}>
+            <Icon name="phone" />
           </button>
         )}
         <button className="icon" aria-pressed={finding} onClick={() => (finding ? closeFind() : setFinding(true))}

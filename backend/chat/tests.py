@@ -297,6 +297,29 @@ class WebsocketTests(TransactionTestCase):
         ok, _ = await comm.connect()
         return comm, ok
 
+    def test_call_signaling(self):
+        import asyncio
+        alice, bob = make_user("alice", "active"), make_user("bob", "active")
+        ta, tb = Token.objects.create(user=alice), Token.objects.create(user=bob)
+
+        async def scenario():
+            ca, ok_a = await self._connect(ta.key)
+            cb, ok_b = await self._connect(tb.key)
+            self.assertTrue(ok_a and ok_b)
+            await ca.send_json_to({"type": "call", "to": bob.pk, "action": "offer",
+                                   "call_id": "abc123", "sdp": {"type": "offer", "sdp": "v=0"}})
+            event = await cb.receive_json_from()
+            self.assertEqual(event["event"], "call")
+            self.assertEqual(event["action"], "offer")
+            self.assertEqual(event["call_id"], "abc123")
+            self.assertEqual(event["from"], alice.pk)
+            self.assertEqual(event["from_user"]["id"], alice.pk)
+            await ca.send_json_to({"type": "call", "to": bob.pk, "action": "end", "call_id": "abc123"})
+            self.assertEqual((await cb.receive_json_from())["action"], "end")
+            await ca.disconnect(); await cb.disconnect()
+
+        asyncio.run(scenario())
+
     def test_realtime_flow(self):
         import asyncio
         from asgiref.sync import sync_to_async

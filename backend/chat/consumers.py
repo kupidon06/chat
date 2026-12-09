@@ -4,6 +4,7 @@ from urllib.parse import parse_qs
 import redis.asyncio as aioredis
 from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncJsonWebsocketConsumer
+from django.db.models import Q
 from rest_framework.authtoken.models import Token
 
 from . import services
@@ -41,6 +42,32 @@ async def presence_delta(user_id, delta):
             await client.aclose()
         except Exception:
             pass
+
+
+CALL_ACTIONS = {"offer", "answer", "ice", "end", "decline", "busy"}
+
+
+@database_sync_to_async
+def can_call(caller_id, callee_id):
+    from .models import Block, User
+    if not User.objects.filter(pk=callee_id, is_active=True).exists():
+        return False
+    return not Block.objects.filter(
+        Q(blocker_id=caller_id, blocked_id=callee_id) | Q(blocker_id=callee_id, blocked_id=caller_id)
+    ).exists()
+
+
+@database_sync_to_async
+def call_user_payload(user_id):
+    from .models import User
+    user = User.objects.filter(pk=user_id).first()
+    if user is None:
+        return None
+    return {
+        "id": user.pk, "username": user.username, "display_name": user.display_name,
+        "color": user.color, "status": user.status,
+        "avatar": f"/api/users/{user.pk}/avatar/" if user.avatar else None,
+    }
 
 
 @database_sync_to_async
@@ -99,6 +126,28 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
                 await self.channel_layer.group_send(
                     f"user_{target}", {"type": "push",
                                        "payload": {"event": "typing", "from": self.user.pk}})
+        elif kind == "call":
+            action = content.get("action")
+            if action not in CALL_ACTIONS:
+                return
+            try:
+                target = int(content.get("to") or 0)
+            except (ValueError, TypeError):
+                return
+            if not target or target == self.user.pk:
+                return
+            if not await can_call(self.user.pk, target):
+                return
+            info = await call_user_payload(self.user.pk)
+            await self.channel_layer.group_send(
+                f"user_{target}", {"type": "push", "payload": {
+                    "event": "call", "action": action,
+                    "call_id": str(content.get("call_id") or "")[:64],
+                    "media": content.get("media") or "audio",
+                    "sdp": content.get("sdp"),
+                    "candidate": content.get("candidate"),
+                    "from": self.user.pk, "from_user": info,
+                }})
         elif kind == "ping":
             await self.send_json({"event": "pong"})
 
