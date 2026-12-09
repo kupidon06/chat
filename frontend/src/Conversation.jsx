@@ -293,7 +293,7 @@ export default function Conversation({
               </button>
               <input type="file" hidden ref={file}
                 onChange={(e) => { const f = e.target.files[0]; if (f) sendFiles([f]); e.target.value = ""; }} />
-              <button type="button" className={`icon send${text.trim() || recording ? " has" : ""}`}
+              <button type="submit" className={`icon send${text.trim() || recording ? " has" : ""}`}
                 aria-label={text.trim() ? t("send") : recording ? t("stopRecord") : t("record")}>
                 <Icon name={text.trim() ? "send" : recording ? "pause" : "mic"} />
               </button>
