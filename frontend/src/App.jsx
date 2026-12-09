@@ -43,6 +43,21 @@ export default function App() {
   meRef.current = me; chatsRef.current = chats; activeKeyRef.current = activeKey;
 
   useEffect(() => { document.documentElement.dataset.theme = theme; keep("theme", theme); }, [theme]);
+
+  // iOS : suit la hauteur réellement visible pour que le clavier ne cache pas la saisie.
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return undefined;
+    const apply = () => document.documentElement.style.setProperty("--app-h", `${Math.round(vv.height)}px`);
+    apply();
+    vv.addEventListener("resize", apply);
+    vv.addEventListener("scroll", apply);
+    return () => {
+      vv.removeEventListener("resize", apply);
+      vv.removeEventListener("scroll", apply);
+      document.documentElement.style.removeProperty("--app-h");
+    };
+  }, []);
   useEffect(() => { document.documentElement.lang = lang; keep("lang", lang); }, [lang]);
 
   const toast = useCallback((text) => {

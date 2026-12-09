@@ -347,3 +347,9 @@ input,textarea,select,.input,.search input,.finder input,.box textarea{font-size
 .call-screen audio{display:none}
 .callbtn.attention{background:#1d7bf0}
 @media(max-width:380px){.call-buttons{gap:18px}.callbtn{width:68px;height:68px;font-size:10px}}
+
+/* Hauteur réelle (clavier iOS) */
+.app{height:100vh;height:100dvh;height:var(--app-h,100dvh)}
+.recording{display:flex;align-items:center;gap:8px;margin-bottom:6px;padding:7px 14px;border-radius:16px;background:var(--surface);box-shadow:var(--shadow);color:var(--danger);font-size:14px}
+.recording .dot{width:9px;height:9px;border-radius:50%;background:var(--danger);animation:pulse 1s infinite}
+@keyframes pulse{50%{opacity:.25}}

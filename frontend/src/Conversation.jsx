@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { fileUrl } from "./api.js";
-import { Avatar, Icon, formatDay, formatTime, sameDay } from "./ui.jsx";
+import { Avatar, Icon, formatClock, formatDay, formatTime, sameDay } from "./ui.jsx";
 import { AudioPlayer, FileCard, Highlight, Lightbox, LinkPreview, LinkText, firstUrl } from "./RichText.jsx";
 import { chatName, isGroup } from "./chat.js";
 
@@ -86,6 +86,7 @@ export default function Conversation({
   const [emojis, setEmojis] = useState(false);
   const [reply, setReply] = useState(null);
   const [recording, setRecording] = useState(false);
+  const [recordSecs, setRecordSecs] = useState(0);
   const [atBottom, setAtBottom] = useState(true);
   const [dragging, setDragging] = useState(false);
   const [viewer, setViewer] = useState(null);
@@ -114,6 +115,11 @@ export default function Conversation({
     i.style.height = "auto"; i.style.height = i.scrollHeight + "px";
   }, [text]);
   useEffect(() => { setHitIndex(0); }, [findQuery]);
+  useEffect(() => {
+    if (!recording) { setRecordSecs(0); return undefined; }
+    const timer = setInterval(() => setRecordSecs((n) => n + 1), 1000);
+    return () => clearInterval(timer);
+  }, [recording]);
 
   const blocked = !group && !!chat.blocked;
   const sendText = () => {
@@ -133,16 +139,24 @@ export default function Conversation({
 
   async function startStopRecording() {
     if (recording) { recorder.current?.stop(); return; }
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+      toast(t("micDenied")); return;
+    }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const rec = new MediaRecorder(stream), chunks = [];
-      rec.ondataavailable = (e) => chunks.push(e.data);
+      const supported = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"]
+        .find((type) => MediaRecorder.isTypeSupported?.(type));
+      const rec = supported ? new MediaRecorder(stream, { mimeType: supported }) : new MediaRecorder(stream);
+      const chunks = [];
+      rec.ondataavailable = (e) => { if (e.data?.size) chunks.push(e.data); };
       rec.onstop = () => {
         stream.getTracks().forEach((tr) => tr.stop());
         setRecording(false);
-        const type = rec.mimeType || "audio/webm";
-        onSendFile(new File(chunks.length ? [new Blob(chunks, { type })] : [],
-          `voice-${Date.now()}.${type.includes("mp4") ? "m4a" : "webm"}`, { type }));
+        const type = rec.mimeType || supported || "audio/webm";
+        const ext = type.includes("mp4") ? "m4a" : type.includes("ogg") ? "ogg" : "webm";
+        if (!chunks.length) { toast(t("micDenied")); return; }
+        onSendFile(new File([new Blob(chunks, { type })],
+          `voice-${Date.now()}.${ext}`, { type }));
       };
       rec.start(); recorder.current = rec; setRecording(true);
     } catch { toast(t("micDenied")); }
@@ -314,12 +328,21 @@ export default function Conversation({
                 ))}
               </div>
             )}
+            {recording && (
+              <div className="recording" role="status">
+                <span className="dot" />{t("recording")} {formatClock(recordSecs)} · {t("tapToStop")}
+              </div>
+            )}
             <div className="box">
               <button type="button" className="icon" onClick={() => file.current.click()} aria-label={t("attach")} title={t("attach")}>
                 <Icon name="clip" />
               </button>
               <textarea ref={input} rows={1} value={text} placeholder={t("message")} aria-label={t("message")}
-                onChange={onInput} onKeyDown={onKey} onPaste={onPaste} />
+                onChange={onInput} onKeyDown={onKey} onPaste={onPaste}
+                onFocus={() => setTimeout(() => {
+                  input.current?.scrollIntoView({ block: "nearest" });
+                  if (box.current) box.current.scrollTop = box.current.scrollHeight;
+                }, 280)} />
               <button type="button" className="icon" onClick={() => setEmojis((v) => !v)} aria-label={t("emoji")} title={t("emoji")} aria-expanded={emojis}>
                 <Icon name="smile" />
               </button>
