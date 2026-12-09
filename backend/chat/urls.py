@@ -22,6 +22,7 @@ urlpatterns = [
     path("connections/<int:pk>/close/", views.ConnectionCloseView.as_view()),
     path("messages/", views.MessagesView.as_view()),
     path("messages/read/", views.ReadView.as_view()),
+    path("link-preview/", views.LinkPreviewView.as_view()),
     path("messages/<int:pk>/", views.MessageDetailView.as_view()),
     path("messages/<int:pk>/file/", views.MessageFileView.as_view()),
     path("", include(router.urls)),

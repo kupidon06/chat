@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { fileUrl } from "./api.js";
-import { Avatar, Icon, IconButton, formatSize, formatTime, sameDay } from "./ui.jsx";
+import { Avatar, Icon, IconButton, formatTime, sameDay } from "./ui.jsx";
+import { FileCard, Lightbox, LinkPreview, LinkText, firstUrl } from "./RichText.jsx";
 
 const EMOJIS = ["😊", "😂", "😍", "🥰", "😎", "🤔", "👍", "👌", "🙏", "👏", "💪", "🔥", "🎉", "❤️", "☕", "✅", "😢", "😮"];
 const PREVIEW_MAX = 90;
@@ -12,7 +13,7 @@ function previewOf(reply) {
   return body.length > PREVIEW_MAX ? body.slice(0, PREVIEW_MAX) + "…" : body;
 }
 
-function Bubble({ t, lang, m, mine, first, last, friend, onReply, onDelete, onBlock, onCopy }) {
+function Bubble({ t, lang, m, mine, first, last, friend, onReply, onDelete, onBlock, onCopy, onImage }) {
   const [menu, setMenu] = useState(false);
   const f = m.file;
   return (
@@ -38,14 +39,23 @@ function Bubble({ t, lang, m, mine, first, last, friend, onReply, onDelete, onBl
             <span className="ellipsis">{previewOf(m.reply)}</span>
           </button>
         )}
-        {f?.kind === "image" && <a href={fileUrl(f.url)} target="_blank" rel="noreferrer"><img src={fileUrl(f.url)} alt={f.name} loading="lazy" /></a>}
-        {f?.kind === "audio" && <audio controls preload="metadata" src={fileUrl(f.url)} />}
-        {f?.kind === "file" && (
-          <a className="file" href={fileUrl(f.url)} download={f.name}>
-            <Icon name="file" /><span>{f.name}<div className="muted">{formatSize(f.size)}</div></span>
-          </a>
+        {f?.kind === "image" && !m.deleted && (
+          <button type="button" className="imgbtn" onClick={() => onImage(f)} title={f.name}>
+            <img src={fileUrl(f.url)} alt={f.name} loading="lazy" decoding="async" />
+          </button>
         )}
-        {m.deleted ? <div className="text deleted">{t("deletedMessage")}</div> : m.text && <div className="text">{m.text}</div>}
+        {f?.kind === "audio" && !m.deleted && (
+          <div className="audio-row">
+            <audio controls preload="metadata" src={fileUrl(f.url)} />
+            <a className="mini-btn round" href={`${fileUrl(f.url)}&download=1`} download={f.name}
+              aria-label={t("download")} title={t("download")}><Icon name="download" /></a>
+          </div>
+        )}
+        {f?.kind === "file" && !m.deleted && <FileCard f={f} t={t} />}
+        {m.deleted
+          ? <div className="text deleted">{t("deletedMessage")}</div>
+          : m.text && <LinkText text={m.text} />}
+        {!m.deleted && !m.file && firstUrl(m.text) && <LinkPreview url={firstUrl(m.text)} />}
         <span className="stamp"><time>{formatTime(m.created_at, lang)}</time>
           {mine && (
             <span className={`ticks${m.read ? " read" : ""}`} role="img"
@@ -70,6 +80,7 @@ export default function Conversation({
   const [recording, setRecording] = useState(false);
   const [atBottom, setAtBottom] = useState(true);
   const [dragging, setDragging] = useState(false);
+  const [viewer, setViewer] = useState(null);
   const box = useRef(null), input = useRef(null), file = useRef(null), recorder = useRef(null);
   const lastTyping = useRef(0), dragDepth = useRef(0);
   const coarse = matchMedia("(pointer:coarse)").matches;
@@ -163,7 +174,7 @@ export default function Conversation({
                 <div className="date">{sameDay(m.created_at, Date.now()) ? t("today") : new Date(m.created_at).toLocaleDateString(lang === "ru" ? "ru-RU" : "fr-FR", { day: "numeric", month: "long" })}</div>}
               <Bubble t={t} m={m} lang={lang} mine={m.sender === me.id} friend={friend}
                 first={!prev || prev.sender !== m.sender} last={!next || next.sender !== m.sender}
-                onReply={setReply} onBlock={onBlock}
+                onReply={setReply} onBlock={onBlock} onImage={setViewer}
                 onCopy={(v) => { navigator.clipboard?.writeText(v).then(() => toast(t("copied"))).catch(() => {}); }}
                 onDelete={(msg, scope) => onDelete(msg, scope)} />
             </React.Fragment>
@@ -174,6 +185,7 @@ export default function Conversation({
       {!atBottom && <IconButton className="jump" name="down" label="↓" onClick={() => box.current.scrollTo({ top: box.current.scrollHeight, behavior: "smooth" })} />}
 
       {dragging && <div className="dropzone"><Icon name="clip" /><b>{t("dropHere")}</b></div>}
+      {viewer && <Lightbox file={viewer} t={t} onClose={() => setViewer(null)} />}
 
       <form className="column composer" onSubmit={submit}>
         {blocked ? (

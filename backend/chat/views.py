@@ -10,7 +10,7 @@ from rest_framework.permissions import AllowAny, IsAdminUser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from . import services
+from . import previews, services
 from .models import Block, Friendship, Message, User
 from .serializers import (AdminUserSerializer, ConnectionSerializer, MessageSerializer,
                           UserSerializer, busy_ids_for)
@@ -277,14 +277,31 @@ class MessageFileView(APIView):
                 or request.user.pk not in (msg.sender_id, msg.recipient_id)
                 or msg.hidden_for(request.user.pk)):
             return Response(status=404)
-        inline = msg.file_kind in (Message.Kind.IMAGE, Message.Kind.AUDIO)
-        ctype = mimetypes.guess_type(msg.file_name)[0] or "application/octet-stream"
-        if not inline:
-            ctype = "application/octet-stream"
+        download = request.query_params.get("download") == "1"
+        guessed = mimetypes.guess_type(msg.file_name)[0] or "application/octet-stream"
+        inline_kind = (msg.file_kind in (Message.Kind.IMAGE, Message.Kind.AUDIO)
+                       or guessed in ("application/pdf", "text/plain"))
+        inline = inline_kind and not download
+        ctype = guessed if inline_kind else "application/octet-stream"
         response = FileResponse(msg.file.open("rb"), content_type=ctype,
                                 as_attachment=not inline, filename=msg.file_name)
         response["X-Content-Type-Options"] = "nosniff"
+        if inline:
+            response["Cache-Control"] = "private, max-age=3600"
         return response
+
+
+class LinkPreviewView(APIView):
+    """Récupère les métadonnées OpenGraph d'un lien (avec protection SSRF + cache)."""
+
+    def get(self, request):
+        url = (request.query_params.get("url") or "").strip()
+        if not url:
+            return Response({"code": "bad_request", "detail": "URL manquante."}, status=400)
+        data = previews.cached_preview(url)
+        if not data:
+            return Response({"ok": False})
+        return Response({"ok": True, **data})
 
 
 class AdminUserViewSet(viewsets.ModelViewSet):

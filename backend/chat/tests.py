@@ -187,6 +187,20 @@ class ApiTests(TestCase):
         self.b.get(f"/api/messages/?with={self.alice.pk}")  # Bob ouvre la conversation
         self.assertTrue(self.a.get(f"/api/messages/?with={self.bob.pk}").data[0]["read"])
 
+    def test_link_preview_blocks_private_and_bad_scheme(self):
+        self.assertFalse(self.a.get("/api/link-preview/?url=http://127.0.0.1:8000/").data["ok"])
+        self.assertFalse(self.a.get("/api/link-preview/?url=http://192.168.1.1/").data["ok"])
+        self.assertFalse(self.a.get("/api/link-preview/?url=file:///etc/passwd").data["ok"])
+        self.assertEqual(self.a.get("/api/link-preview/").status_code, 400)
+
+    def test_file_inline_then_download(self):
+        up = SimpleUploadedFile("doc.pdf", b"%PDF-1.4 demo", content_type="application/pdf")
+        url = self.a.post("/api/messages/", {"to": self.bob.pk, "file": up}).data["file"]["url"]
+        inline = self.b.get(url)
+        self.assertIn("inline", inline["Content-Disposition"])
+        forced = self.b.get(url + "?download=1")
+        self.assertIn("attachment", forced["Content-Disposition"])
+
     def test_chats_include_strangers_with_history(self):
         self.c.post("/api/messages/", {"to": self.alice.pk, "text": "coucou"})
         rows = {r["username"]: r for r in self.a.get("/api/chats/").data}
