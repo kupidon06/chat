@@ -28,9 +28,19 @@ for c in messenger-frontend-1 messenger-backend-1 messenger-db-1 messenger-redis
   fi
 done
 
+echo "=== 3bis. TURN (relais des appels) ==="
+touch .env
+add_env() { grep -q "^$1=" .env || echo "$1=$2" >> .env; }
+add_env TURN_USER chat
+add_env TURN_PASS "$(openssl rand -hex 16)"
+add_env TURN_URL "turn:chat.djengoo.com:3478?transport=udp,turn:chat.djengoo.com:3478?transport=tcp,turns:chat.djengoo.com:5349?transport=tcp"
+add_env TURN_EXTERNAL_IP "${TURN_EXTERNAL_IP:-72.60.129.147}"
+add_env TURN_CERT_DIR "../.acme.sh/djengoo.com_ecc"
+set -a; . ./.env; set +a
+
 echo "=== 4. Build & démarrage ==="
 docker compose build
-docker compose up -d --remove-orphans
+docker compose --profile turn up -d --remove-orphans
 
 echo "=== 5. Configuration du gateway central ==="
 if [ "${DEPLOY_GATEWAY:-0}" = "1" ] && [ -d "$GATEWAY" ]; then
@@ -51,5 +61,7 @@ docker compose ps
 docker exec messenger-web wget -q -O /dev/null http://127.0.0.1/ && echo "interne  : OK" || true
 curl -fsS -o /dev/null -w "public   : %{http_code}\n" https://chat.djengoo.com/ 2>/dev/null || true
 
+docker ps --filter name=messenger-turn --format 'TURN : {{.Status}}' || true
+echo "Pare-feu à ouvrir une fois : 3478/tcp, 5349/tcp, 49160-49200/udp (et 3478/udp)."
 echo ""
 echo "=== Déploiement terminé : https://chat.djengoo.com ==="

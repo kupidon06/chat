@@ -8,6 +8,11 @@ Django + Channels (WebSocket) · PostgreSQL · Redis · React (Vite) · Docker C
 Приложение: http://localhost:8080 — администратор из `.env` (по умолчанию `admin` / `admin12345`, смените пароль).
 Админ создаёт пользователей через меню → «Администрирование» (или Django Admin: /admin/).
 
+## Appels audio (TURN)
+Les appels utilisent WebRTC. Un relais **coturn** est fourni (profil Docker `turn`) pour les réseaux
+qui bloquent l'UDP/STUN. `.deploy.sh` génère les identifiants dans `.env` et démarre le relais.
+Pare-feu à ouvrir : `3478/tcp`, `3478/udp`, `5349/tcp`, `49160-49200/udp`.
+
 ## Déploiement production — https://chat.djengoo.com
 L'application rejoint le réseau Docker partagé `djengoo-network` et le gateway `central_nginx`
 (route `deploy/chat.conf` → `messenger-web:80`).

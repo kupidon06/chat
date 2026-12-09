@@ -25,13 +25,16 @@ export default function CallOverlay({ call, t, audioRef, onAccept, onDecline, on
   const incoming = call.state === "incoming";
   const seconds = active && call.startedAt ? (Date.now() - call.startedAt) / 1000 : 0;
   const peerName = call.peer?.display_name || call.peer?.name || call.peer?.username || "";
+  const audioReady = ["connected", "completed"].includes(call.iceState);
 
   return (
     <div className="call-screen" role="dialog" aria-label={t("call")}>
       <div className="call-info">
         <Avatar user={call.peer} size={124} />
         <h2>{peerName}</h2>
-        <p>{incoming ? t("incomingCall") : active ? formatClock(seconds) : t("calling")}</p>
+        <p>{incoming ? t("incomingCall") : active
+          ? (audioReady ? formatClock(seconds) : t("connectingAudio"))
+          : t("calling")}</p>
       </div>
 
       <div className="call-buttons">

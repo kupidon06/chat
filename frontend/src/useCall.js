@@ -1,16 +1,25 @@
 import { useCallback, useRef, useState } from "react";
 
 const ICE_SERVERS = [{
-  urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"],
+  urls: [
+    "stun:stun.l.google.com:19302",
+    "stun:stun1.l.google.com:19302",
+    "stun:stun.cloudflare.com:3478",
+  ],
 }];
-// TURN optionnel (variables au build : VITE_TURN_URL / VITE_TURN_USER / VITE_TURN_PASS)
+
+// TURN : indispensable quand l'UDP/STUN est bloqué (4G, entreprise, NAT strict).
+// Priorité aux variables de build, sinon relais public Open Relay (Metered).
 const TURN_URL = import.meta.env?.VITE_TURN_URL;
 if (TURN_URL) {
-  ICE_SERVERS.push({
-    urls: TURN_URL,
-    username: import.meta.env.VITE_TURN_USER,
-    credential: import.meta.env.VITE_TURN_PASS,
-  });
+  const urls = TURN_URL.split(",").map((value) => value.trim()).filter(Boolean);
+  if (urls.length) {
+    ICE_SERVERS.push({
+      urls,
+      username: import.meta.env.VITE_TURN_USER,
+      credential: import.meta.env.VITE_TURN_PASS,
+    });
+  }
 }
 
 const newId = () => (crypto.randomUUID
@@ -71,14 +80,17 @@ export default function useCall({ socket, toast, t }) {
         audioRef.current.play?.().catch(() => {});
       }
     };
-    const onFailed = () => {
-      if (pcRef.current === pc && (pc.iceConnectionState === "failed" || pc.connectionState === "failed")) {
+    const onState = () => {
+      if (pcRef.current !== pc) return;
+      const iceState = pc.iceConnectionState;
+      setCall((current) => (current && current.id === callId ? { ...current, iceState } : current));
+      if (iceState === "failed" || pc.connectionState === "failed") {
         cleanup("end");
-        toast(t("callFailed"));
+        toast(t("callNetwork"));
       }
     };
-    pc.onconnectionstatechange = onFailed;
-    pc.oniceconnectionstatechange = onFailed;
+    pc.onconnectionstatechange = onState;
+    pc.oniceconnectionstatechange = onState;
     pcRef.current = pc;
     return pc;
   }, [cleanup, send, t, toast]);
@@ -98,7 +110,7 @@ export default function useCall({ socket, toast, t }) {
       stream.getTracks().forEach((track) => pc.addTrack(track, stream));
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
-      setCall({ id, peer, state: "outgoing", media: "audio", muted: false });
+      setCall({ id, peer, state: "outgoing", media: "audio", muted: false, iceState: "new" });
       send({
         type: "call", to: peer.id, action: "offer", call_id: id, media: "audio",
         sdp: { type: offer.type, sdp: offer.sdp },
@@ -134,7 +146,7 @@ export default function useCall({ socket, toast, t }) {
         sdp: { type: answer.type, sdp: answer.sdp },
       });
       started.current = Date.now();
-      setCall({ ...current, state: "active", startedAt: Date.now(), sdp: undefined });
+      setCall({ ...current, state: "active", startedAt: Date.now(), sdp: undefined, iceState: pc.iceConnectionState });
     } catch {
       cleanup("end");
       toast(t("callFailed"));
@@ -166,7 +178,7 @@ export default function useCall({ socket, toast, t }) {
         return;
       }
       setCall({
-        id, state: "incoming", media: event.media || "audio", muted: false, sdp: event.sdp,
+        id, state: "incoming", media: event.media || "audio", muted: false, sdp: event.sdp, iceState: "new",
         peer: event.from_user || { id: event.from, display_name: "…" },
       });
       return;
@@ -195,7 +207,7 @@ export default function useCall({ socket, toast, t }) {
         flushCandidates(current.id, pcRef.current);
         clearTimeout(timer.current);
         started.current = Date.now();
-        setCall({ ...current, state: "active", startedAt: Date.now() });
+        setCall({ ...current, state: "active", startedAt: Date.now(), iceState: pcRef.current?.iceConnectionState });
       } catch {
         cleanup("end");
         toast(t("callFailed"));
