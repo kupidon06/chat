@@ -111,3 +111,49 @@ class Message(models.Model):
     def hidden_for(self, user_id):
         return ((user_id == self.sender_id and self.deleted_for_sender)
                 or (user_id == self.recipient_id and self.deleted_for_recipient))
+
+
+class Group(models.Model):
+    """Groupe de discussion (plusieurs membres, messages partagés)."""
+    name = models.CharField(max_length=80)
+    owner = models.ForeignKey(User, on_delete=models.CASCADE, related_name="owned_groups")
+    color = models.CharField(max_length=7, default="#5b6ee1")
+    members = models.ManyToManyField(User, through="GroupMember", related_name="chat_groups")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    @property
+    def display_name(self):
+        return self.name
+
+
+class GroupMember(models.Model):
+    group = models.ForeignKey(Group, on_delete=models.CASCADE, related_name="memberships")
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="group_memberships")
+    joined_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["group", "user"], name="uniq_group_member")]
+        ordering = ["joined_at"]
+
+
+class GroupMessage(models.Model):
+    group = models.ForeignKey(Group, on_delete=models.CASCADE, related_name="messages")
+    sender = models.ForeignKey(User, on_delete=models.CASCADE, related_name="group_sent")
+    reply_to = models.ForeignKey("self", null=True, blank=True, on_delete=models.SET_NULL,
+                                 related_name="group_replies")
+    text = models.TextField(blank=True)
+    file = models.FileField(upload_to=attachment_path, blank=True)
+    file_name = models.CharField(max_length=255, blank=True)
+    file_size = models.PositiveBigIntegerField(default=0)
+    file_kind = models.CharField(max_length=5, choices=Message.Kind.choices, blank=True, default="")
+    deleted_for_all = models.BooleanField(default=False)
+    deleted_at = models.DateTimeField(null=True, blank=True)
+    hidden_for = models.ManyToManyField(User, related_name="hidden_group_messages", blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at", "id"]
+        indexes = [models.Index(fields=["group", "created_at"])]

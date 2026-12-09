@@ -1,42 +1,39 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { fileUrl } from "./api.js";
-import { Avatar, Icon, IconButton, formatTime, sameDay } from "./ui.jsx";
-import { FileCard, Lightbox, LinkPreview, LinkText, firstUrl } from "./RichText.jsx";
+import { Avatar, Icon, IconButton, formatDay, formatTime, sameDay } from "./ui.jsx";
+import { AudioPlayer, FileCard, Highlight, Lightbox, LinkPreview, LinkText, firstUrl } from "./RichText.jsx";
+import { chatName, isGroup } from "./chat.js";
 
 const EMOJIS = ["😊", "😂", "😍", "🥰", "😎", "🤔", "👍", "👌", "🙏", "👏", "💪", "🔥", "🎉", "❤️", "☕", "✅", "😢", "😮"];
 const PREVIEW_MAX = 90;
 
-function previewOf(reply) {
-  if (!reply) return "";
-  if (reply.deleted) return "🚫";
-  const body = reply.text || reply.file_name || reply.file?.name || "";
-  return body.length > PREVIEW_MAX ? body.slice(0, PREVIEW_MAX) + "…" : body;
+function previewOf(m, me, chat, t) {
+  if (!m) return "";
+  if (m.deleted) return t("deletedMessage");
+  const body = m.text || m.file_name || m.file?.name || "";
+  const short = body.length > PREVIEW_MAX ? body.slice(0, PREVIEW_MAX) + "…" : body;
+  const who = m.sender === me?.id ? t("you") : isGroup(chat) ? m.sender_name || chatName(chat) : chatName(chat);
+  return `${who} : ${short}`;
 }
 
-function Bubble({ t, lang, m, mine, first, last, friend, onReply, onDelete, onBlock, onCopy, onImage }) {
+function Bubble({ t, lang, me, chat, m, first, last, mine, query, hit, onReply, onDelete, onBlock, onCopy, onImage }) {
   const [menu, setMenu] = useState(false);
   const f = m.file;
+  const sender = isGroup(chat) ? (chat.members || []).find((u) => u.id === m.sender) : null;
+  const incomingGroup = isGroup(chat) && !mine;
+
   return (
-    <div id={`msg-${m.id}`} className={`row${mine ? " me" : ""}${first ? " first" : ""}${last ? " last" : ""}`}>
+    <div id={`msg-${chat.kind}-${chat.id}-${m.id}`}
+      className={`row${mine ? " me" : ""}${first ? " first" : ""}${last ? " last" : ""}${hit ? " hit" : ""}`}>
       <div className={`msg${m.deleted ? " gone" : ""}`}>
-        <div className="actions">
-          {!m.deleted && <IconButton className="mini" name="reply" label={t("reply")} onClick={() => onReply(m)} />}
-          {m.text && !m.deleted && <IconButton className="mini" name="copy" label={t("copyText")} onClick={() => onCopy(m.text)} />}
-          <IconButton className="mini" name="trash" label={t("delete")} onClick={() => setMenu((v) => !v)} />
-          {!mine && !friend.blocked && <IconButton className="mini" name="block" label={t("block")} onClick={() => onBlock(friend)} />}
-        </div>
-        {menu && (
-          <div className="pop" role="menu">
-            <button onClick={() => { setMenu(false); onDelete(m, "me"); }}>{t("deleteForMe")}</button>
-            {mine && <button className="danger" onClick={() => { setMenu(false); onDelete(m, "all"); }}>
-              {t("deleteForAll")}</button>}
-            <button onClick={() => setMenu(false)}>{t("cancel")}</button>
-          </div>
+        {incomingGroup && first && (
+          <span className="sender" style={{ color: sender?.color || "var(--accent)" }}>{m.sender_name}</span>
         )}
         {m.reply && (
-          <button type="button" className="quote" onClick={() => document.getElementById(`msg-${m.reply.id}`)?.scrollIntoView({ block: "center", behavior: "smooth" })}>
-            <b>{t("replyingTo")}</b>
-            <span className="ellipsis">{previewOf(m.reply)}</span>
+          <button type="button" className="quote"
+            onClick={() => document.getElementById(`msg-${chat.kind}-${chat.id}-${m.reply.id}`)?.scrollIntoView({ block: "center", behavior: "smooth" })}>
+            <b>{m.reply.sender === me.id ? t("you") : m.reply.sender_name || chatName(chat)}</b>
+            <span className="ellipsis">{previewOf(m.reply, me, chat, t)}</span>
           </button>
         )}
         {f?.kind === "image" && !m.deleted && (
@@ -44,33 +41,42 @@ function Bubble({ t, lang, m, mine, first, last, friend, onReply, onDelete, onBl
             <img src={fileUrl(f.url)} alt={f.name} loading="lazy" decoding="async" />
           </button>
         )}
-        {f?.kind === "audio" && !m.deleted && (
-          <div className="audio-row">
-            <audio controls preload="metadata" src={fileUrl(f.url)} />
-            <a className="mini-btn round" href={`${fileUrl(f.url)}&download=1`} download={f.name}
-              aria-label={t("download")} title={t("download")}><Icon name="download" /></a>
-          </div>
-        )}
+        {f?.kind === "audio" && !m.deleted && <AudioPlayer f={f} t={t} />}
         {f?.kind === "file" && !m.deleted && <FileCard f={f} t={t} />}
         {m.deleted
           ? <div className="text deleted">{t("deletedMessage")}</div>
-          : m.text && <LinkText text={m.text} />}
-        {!m.deleted && !m.file && firstUrl(m.text) && <LinkPreview url={firstUrl(m.text)} />}
-        <span className="stamp"><time>{formatTime(m.created_at, lang)}</time>
-          {mine && (
-            <span className={`ticks${m.read ? " read" : ""}`} role="img"
-              aria-label={m.read ? t("seen") : t("sent")} title={m.read ? t("seen") : t("sent")}>
-              <Icon name={m.read ? "checks" : "check"} />
-            </span>
-          )}
+          : m.text && <Highlight text={m.text} query={query} />}
+        {!m.deleted && !m.file && !query && firstUrl(m.text) && <LinkPreview url={firstUrl(m.text)} />}
+        <span className="stamp">
+          <time>{formatTime(m.created_at, lang)}</time>
+          {mine && <span className={`ticks${m.read ? " read" : ""}`} role="img"
+            aria-label={m.read ? t("seen") : t("sent")} title={m.read ? t("seen") : t("sent")}>
+            <Icon name={m.read && !isGroup(chat) ? "checks" : "check"} />
+          </span>}
         </span>
+      </div>
+
+      <div className="acts">
+        {m.text && !m.deleted && <IconButton className="mini" name="copy" label={t("copyText")} onClick={() => onCopy(m.text)} />}
+        {!m.deleted && <IconButton className="mini" name="reply" label={t("reply")} onClick={() => onReply(m)} />}
+        <IconButton className="mini" name="trash" label={t("delete")} onClick={() => setMenu((v) => !v)} />
+        {!mine && !isGroup(chat) && !chat.blocked && (
+          <IconButton className="mini" name="block" label={t("block")} onClick={() => onBlock(chat)} />
+        )}
+        {menu && (
+          <div className="pop" role="menu">
+            <button onClick={() => { setMenu(false); onDelete(m, "me"); }}>{t("deleteForMe")}</button>
+            {mine && <button className="danger" onClick={() => { setMenu(false); onDelete(m, "all"); }}>{t("deleteForAll")}</button>}
+            <button onClick={() => setMenu(false)}>{t("cancel")}</button>
+          </div>
+        )}
       </div>
     </div>
   );
 }
 
 export default function Conversation({
-  t, lang, me, friend, messages, connected, typing,
+  t, lang, me, chat, messages, typing, typingLabel, connected,
   onToggleConnection, onSend, onSendFile, onTyping, onBack, onToggleInfo, infoOpen, toast,
   onDelete, onBlock, onUnblock,
 }) {
@@ -81,18 +87,32 @@ export default function Conversation({
   const [atBottom, setAtBottom] = useState(true);
   const [dragging, setDragging] = useState(false);
   const [viewer, setViewer] = useState(null);
+  const [finding, setFinding] = useState(false);
+  const [findQuery, setFindQuery] = useState("");
+  const [hitIndex, setHitIndex] = useState(0);
   const box = useRef(null), input = useRef(null), file = useRef(null), recorder = useRef(null);
   const lastTyping = useRef(0), dragDepth = useRef(0);
   const coarse = matchMedia("(pointer:coarse)").matches;
+  const group = isGroup(chat);
 
-  useEffect(() => { setText(""); setEmojis(false); setReply(null); }, [friend.id]);
-  useEffect(() => { const b = box.current; if (b && (atBottom || messages.at(-1)?.sender === me.id)) b.scrollTop = b.scrollHeight; }, [messages, typing, friend.id]);
+  const hits = useMemo(() => {
+    const q = findQuery.trim().toLowerCase();
+    if (!q) return [];
+    return messages.filter((m) => !m.deleted && `${m.text || ""} ${m.file?.name || ""} ${m.sender_name || ""}`.toLowerCase().includes(q));
+  }, [messages, findQuery]);
+
+  useEffect(() => { setText(""); setEmojis(false); setReply(null); setFinding(false); setFindQuery(""); }, [chat.id, chat.kind]);
+  useEffect(() => {
+    const b = box.current;
+    if (b && (atBottom || messages.at(-1)?.sender === me.id)) b.scrollTop = b.scrollHeight;
+  }, [messages, typing, chat.id]);
   useEffect(() => {
     const i = input.current; if (!i) return;
     i.style.height = "auto"; i.style.height = i.scrollHeight + "px";
   }, [text]);
+  useEffect(() => { setHitIndex(0); }, [findQuery]);
 
-  const blocked = !!friend.blocked;
+  const blocked = !group && !!chat.blocked;
   const sendText = () => {
     if (!text.trim()) return;
     onSend(text.trim(), reply?.id);
@@ -102,7 +122,6 @@ export default function Conversation({
     [...list].forEach((f) => onSendFile(f, reply?.id));
     setReply(null);
   };
-
   const submit = (e) => {
     e?.preventDefault();
     if (!text.trim()) return startStopRecording();
@@ -119,14 +138,18 @@ export default function Conversation({
         stream.getTracks().forEach((tr) => tr.stop());
         setRecording(false);
         const type = rec.mimeType || "audio/webm";
-        onSendFile(new File(chunks.length ? [new Blob(chunks, { type })] : [], `voice-${Date.now()}.${type.includes("mp4") ? "m4a" : "webm"}`, { type }));
+        onSendFile(new File(chunks.length ? [new Blob(chunks, { type })] : [],
+          `voice-${Date.now()}.${type.includes("mp4") ? "m4a" : "webm"}`, { type }));
       };
       rec.start(); recorder.current = rec; setRecording(true);
     } catch { toast(t("micDenied")); }
   }
 
   const onKey = (e) => {
-    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !coarse) { e.preventDefault(); if (text.trim()) { e.preventDefault(); sendText(); } }
+    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !coarse) {
+      e.preventDefault();
+      if (text.trim()) sendText();
+    }
   };
   const onInput = (e) => {
     setText(e.target.value);
@@ -148,31 +171,71 @@ export default function Conversation({
     if (files?.length) { e.preventDefault(); sendFiles(files); }
   };
 
-  const status = connected ? t("inConnection") : friend.busy ? t("busy") : friend.status === "active" ? t("active") : t("inactive");
+  const hitId = hits.length ? `msg-${chat.kind}-${chat.id}-${hits[Math.min(hitIndex, hits.length - 1)].id}` : null;
+  useEffect(() => {
+    if (!hitId) return;
+    document.getElementById(hitId)?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }, [hitId]);
+
+  const status = typing ? typingLabel || t("typing")
+    : group ? `${chat.member_count || (chat.members || []).length} ${t("members")}`
+    : connected ? t("inConnection") : chat.busy ? t("busy") : chat.status === "active" ? t("active") : t("inactive");
+
+  const closeFind = () => { setFinding(false); setFindQuery(""); };
 
   return (
     <main className="conversation" onDragEnter={onDragEnter} onDragOver={(e) => e.preventDefault()}
       onDragLeave={onDragLeave} onDrop={onDrop}>
-      <header className="column head">
-        <IconButton className="back" name="back" label={t("back")} onClick={onBack} />
+      <div className="pattern" aria-hidden="true" />
+
+      <header className="head">
+        <button className="icon back" onClick={onBack} aria-label={t("back")}><Icon name="back" /></button>
         <button className="who" onClick={onToggleInfo}>
-          <Avatar user={friend} online={friend.status === "active"} />
-          <span className="grow"><b className="ellipsis">{friend.display_name}</b>
-            <span className="ellipsis muted">{typing ? t("typing") : blocked ? t("blocked") : status}</span></span>
+          <Avatar user={chat} online={!group && chat.status === "active"} />
+          <span className="grow">
+            <b className="ellipsis">{chatName(chat)}</b>
+            <span className={`ellipsis muted${typing ? " typing" : ""}`}>{status}</span>
+          </span>
         </button>
-        <IconButton className={connected ? "hangup" : "callbtn"} name={connected ? "phoneOff" : "phone"}
-          label={connected ? t("disconnect") : t("connect")} onClick={onToggleConnection} />
-        <IconButton name="panel" label={t("profile")} pressed={infoOpen} onClick={onToggleInfo} />
+        {!group && (
+          <button className={`icon${connected ? " hangup" : ""}`} onClick={onToggleConnection}
+            aria-label={connected ? t("disconnect") : t("connect")} title={connected ? t("disconnect") : t("connect")}>
+            <Icon name={connected ? "phoneOff" : "phone"} />
+          </button>
+        )}
+        <button className="icon" aria-pressed={finding} onClick={() => (finding ? closeFind() : setFinding(true))}
+          aria-label={t("searchInChat")} title={t("searchInChat")}><Icon name="search" /></button>
+        <button className="icon" onClick={onToggleInfo} aria-pressed={infoOpen} aria-label={t("profile")} title={t("profile")}>
+          <Icon name="panel" />
+        </button>
       </header>
+
+      {finding && (
+        <div className="finder">
+          <input autoFocus placeholder={t("searchInChat")} aria-label={t("searchInChat")}
+            value={findQuery} onChange={(e) => setFindQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") { e.preventDefault(); setHitIndex((i) => (i + (e.shiftKey ? -1 : 1) + hits.length) % Math.max(1, hits.length)); }
+              if (e.key === "Escape") closeFind();
+            }} />
+          <span className="muted" role="status">{findQuery ? `${hits.length ? hitIndex + 1 : 0}/${hits.length}` : ""}</span>
+          <button className="icon" onClick={() => setHitIndex((i) => (i - 1 + Math.max(1, hits.length)) % Math.max(1, hits.length))} aria-label="↑"><Icon name="up" /></button>
+          <button className="icon" onClick={() => setHitIndex((i) => (i + 1) % Math.max(1, hits.length))} aria-label="↓"><Icon name="down" /></button>
+          <button className="icon" onClick={closeFind} aria-label={t("close")}><Icon name="close" /></button>
+        </div>
+      )}
 
       <div className="messages" ref={box} onScroll={onScroll} role="log">
         {messages.map((m, i) => {
           const prev = messages[i - 1], next = messages[i + 1];
           return (
             <React.Fragment key={m.id}>
-              {(!prev || !sameDay(prev.created_at, m.created_at)) &&
-                <div className="date">{sameDay(m.created_at, Date.now()) ? t("today") : new Date(m.created_at).toLocaleDateString(lang === "ru" ? "ru-RU" : "fr-FR", { day: "numeric", month: "long" })}</div>}
-              <Bubble t={t} m={m} lang={lang} mine={m.sender === me.id} friend={friend}
+              {(!prev || !sameDay(prev.created_at, m.created_at)) && (
+                <div className="date">{sameDay(m.created_at, Date.now()) ? t("today") : formatDay(m.created_at, lang)}</div>
+              )}
+              <Bubble t={t} lang={lang} me={me} chat={chat} m={m} query={findQuery}
+                hit={hitId === `msg-${chat.kind}-${chat.id}-${m.id}`}
+                mine={m.sender === me.id}
                 first={!prev || prev.sender !== m.sender} last={!next || next.sender !== m.sender}
                 onReply={setReply} onBlock={onBlock} onImage={setViewer}
                 onCopy={(v) => { navigator.clipboard?.writeText(v).then(() => toast(t("copied"))).catch(() => {}); }}
@@ -182,41 +245,59 @@ export default function Conversation({
         })}
         {!messages.length && <p className="empty">{t("firstMessage")}</p>}
       </div>
-      {!atBottom && <IconButton className="jump" name="down" label="↓" onClick={() => box.current.scrollTo({ top: box.current.scrollHeight, behavior: "smooth" })} />}
 
+      {!atBottom && (
+        <button className="icon jump" onClick={() => box.current.scrollTo({ top: box.current.scrollHeight, behavior: "smooth" })} aria-label="↓">
+          <Icon name="down" />
+        </button>
+      )}
       {dragging && <div className="dropzone"><Icon name="clip" /><b>{t("dropHere")}</b></div>}
       {viewer && <Lightbox file={viewer} t={t} onClose={() => setViewer(null)} />}
 
-      <form className="column composer" onSubmit={submit}>
+      <form className="composer" onSubmit={submit}>
         {blocked ? (
           <div className="banner">
-            <span className="grow">{friend.blocked_by_me ? t("blockedNotice") : t("blockedByThem")}</span>
-            {friend.blocked_by_me && <button type="button" className="btn" onClick={() => onUnblock(friend)}>{t("unblock")}</button>}
+            <span className="grow">{chat.blocked_by_me ? `${t("blockedNotice")} ${t("unblockToChat")}` : t("blockedByThem")}</span>
+            {chat.blocked_by_me && <button type="button" className="btn" onClick={() => onUnblock(chat)}>{t("unblock")}</button>}
           </div>
         ) : (
           <>
             {reply && (
-              <div className="reply-bar">
-                <Icon name="reply" />
-                <div className="grow"><b>{t("replyingTo")}</b><span className="ellipsis muted">{previewOf({ ...reply, deleted: reply.deleted })}</span></div>
-                <IconButton name="close" label={t("cancel")} onClick={() => setReply(null)} />
+              <div className="replying">
+                <div className="grow">
+                  <b>{t("replyingTo")}</b>
+                  <span className="ellipsis muted">{previewOf(reply, me, chat, t)}</span>
+                </div>
+                <button type="button" className="icon" onClick={() => setReply(null)} aria-label={t("cancel")}>
+                  <Icon name="close" />
+                </button>
               </div>
             )}
             {emojis && (
-              <div className="emojis">{EMOJIS.map((x) => (
-                <button type="button" key={x} onClick={() => { const i = input.current; i.setRangeText(x, i.selectionStart, i.selectionEnd, "end"); setText(i.value); i.focus(); }}>{x}</button>
-              ))}</div>
-            )}
-            <div className="bar">
-              <div className="box">
-                <IconButton name="clip" label={t("attach")} onClick={() => file.current.click()} />
-                <textarea ref={input} rows={1} value={text} placeholder={t("message")} aria-label={t("message")}
-                  onChange={onInput} onKeyDown={onKey} onPaste={onPaste} />
-                <IconButton name="smile" label={t("emoji")} onClick={() => setEmojis((v) => !v)} />
-                <input type="file" hidden ref={file} onChange={(e) => { const f = e.target.files[0]; if (f) sendFiles([f]); e.target.value = ""; }} />
+              <div className="emojis">
+                {EMOJIS.map((x) => (
+                  <button type="button" key={x} onClick={() => {
+                    const i = input.current;
+                    i.setRangeText(x, i.selectionStart, i.selectionEnd, "end");
+                    setText(i.value); i.focus();
+                  }}>{x}</button>
+                ))}
               </div>
-              <button className={`icon send${recording ? " rec" : ""}`} aria-label={text.trim() ? t("send") : recording ? t("stopRecord") : t("record")}>
-                <Icon name={text.trim() ? "send" : recording ? "stop" : "mic"} />
+            )}
+            <div className="box">
+              <button type="button" className="icon" onClick={() => file.current.click()} aria-label={t("attach")} title={t("attach")}>
+                <Icon name="clip" />
+              </button>
+              <textarea ref={input} rows={1} value={text} placeholder={t("message")} aria-label={t("message")}
+                onChange={onInput} onKeyDown={onKey} onPaste={onPaste} />
+              <button type="button" className="icon" onClick={() => setEmojis((v) => !v)} aria-label={t("emoji")} title={t("emoji")} aria-expanded={emojis}>
+                <Icon name="smile" />
+              </button>
+              <input type="file" hidden ref={file}
+                onChange={(e) => { const f = e.target.files[0]; if (f) sendFiles([f]); e.target.value = ""; }} />
+              <button type="button" className={`icon send${text.trim() || recording ? " has" : ""}`}
+                aria-label={text.trim() ? t("send") : recording ? t("stopRecord") : t("record")}>
+                <Icon name={text.trim() ? "send" : recording ? "pause" : "mic"} />
               </button>
             </div>
           </>

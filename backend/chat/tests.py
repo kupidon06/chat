@@ -10,7 +10,7 @@ from rest_framework.test import APIClient
 
 from config.asgi import application
 
-from .models import Connection, Friendship, Message, User
+from .models import Connection, Friendship, Group, GroupMember, GroupMessage, Message, User
 
 MEDIA = tempfile.mkdtemp()
 
@@ -200,6 +200,32 @@ class ApiTests(TestCase):
         self.assertIn("inline", inline["Content-Disposition"])
         forced = self.b.get(url + "?download=1")
         self.assertIn("attachment", forced["Content-Disposition"])
+
+    # --- groupes
+    def test_group_create_and_exchange(self):
+        r = self.a.post("/api/groups/", {"name": "Projet", "member_ids": [self.bob.pk, self.carol.pk]}, format="json")
+        self.assertEqual(r.status_code, 201)
+        gid = r.data["id"]
+        self.assertEqual(r.data["member_count"], 3)
+        self.assertEqual(self.b.get(f"/api/groups/{gid}/messages/").status_code, 200)
+        self.assertEqual(self.b.post(f"/api/groups/{gid}/messages/", {"text": "salut"}).status_code, 201)
+        self.assertEqual([m["text"] for m in self.c.get(f"/api/groups/{gid}/messages/").data], ["salut"])
+        dave = make_user("dave", "active")
+        self.assertEqual(client_for(dave).get(f"/api/groups/{gid}/messages/").status_code, 404)
+
+    def test_group_reply_delete_and_remove_member(self):
+        gid = self.a.post("/api/groups/", {"name": "G", "member_ids": [self.bob.pk]},
+                          format="json").data["id"]
+        first = self.a.post(f"/api/groups/{gid}/messages/", {"text": "q"}).data
+        r = self.b.post(f"/api/groups/{gid}/messages/", {"text": "r", "reply_to": first["id"]})
+        self.assertEqual(r.data["reply"]["id"], first["id"])
+        self.assertEqual(self.b.delete(f"/api/groups/{gid}/messages/{first['id']}/").status_code, 204)
+        self.assertEqual([m["text"] for m in self.b.get(f"/api/groups/{gid}/messages/").data], ["r"])
+        self.assertEqual(self.a.delete(f"/api/groups/{gid}/members/{self.bob.pk}/").status_code, 200)
+        self.assertEqual(self.b.get(f"/api/groups/{gid}/messages/").status_code, 404)
+
+    def test_group_name_required(self):
+        self.assertEqual(self.a.post("/api/groups/", {"name": "  "}, format="json").status_code, 400)
 
     def test_chats_include_strangers_with_history(self):
         self.c.post("/api/messages/", {"to": self.alice.pk, "text": "coucou"})

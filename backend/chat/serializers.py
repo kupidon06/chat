@@ -1,7 +1,7 @@
 from django.db.models import Q
 from rest_framework import serializers
 
-from .models import Block, Connection, Message, User
+from .models import Block, Connection, GroupMessage, Message, User
 
 
 def busy_ids_for(user_ids):
@@ -89,6 +89,42 @@ class MessageSerializer(serializers.ModelSerializer):
                 "text": "" if gone else rep.text[:200],
                 "file_name": "" if gone else rep.file_name,
                 "deleted": bool(gone)}
+
+
+class GroupMessageSerializer(serializers.ModelSerializer):
+    sender = serializers.IntegerField(source="sender_id")
+    group = serializers.IntegerField(source="group_id")
+    sender_name = serializers.CharField(source="sender.display_name", read_only=True)
+    file = serializers.SerializerMethodField()
+    text = serializers.SerializerMethodField()
+    reply = serializers.SerializerMethodField()
+    deleted = serializers.SerializerMethodField()
+
+    class Meta:
+        model = GroupMessage
+        fields = ["id", "group", "sender", "sender_name", "text", "file", "reply",
+                  "deleted", "created_at"]
+
+    def get_text(self, obj):
+        return "" if obj.deleted_for_all else obj.text
+
+    def get_deleted(self, obj):
+        return bool(obj.deleted_for_all)
+
+    def get_file(self, obj):
+        if not obj.file or obj.deleted_for_all:
+            return None
+        return {"url": f"/api/groups/{obj.group_id}/messages/{obj.pk}/file/",
+                "name": obj.file_name, "size": obj.file_size, "kind": obj.file_kind}
+
+    def get_reply(self, obj):
+        rep = obj.reply_to
+        if rep is None:
+            return None
+        gone = rep.deleted_for_all
+        return {"id": rep.pk, "sender": rep.sender_id, "sender_name": rep.sender.display_name,
+                "text": "" if gone else rep.text[:200],
+                "file_name": "" if gone else rep.file_name, "deleted": bool(gone)}
 
 
 class ChatSerializer(serializers.Serializer):

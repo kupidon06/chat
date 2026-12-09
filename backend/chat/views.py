@@ -11,9 +11,9 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from . import previews, services
-from .models import Block, Friendship, Message, User
-from .serializers import (AdminUserSerializer, ConnectionSerializer, MessageSerializer,
-                          UserSerializer, busy_ids_for)
+from .models import Block, Friendship, Group, GroupMessage, Message, User
+from .serializers import (AdminUserSerializer, ConnectionSerializer, GroupMessageSerializer,
+                          MessageSerializer, UserSerializer, busy_ids_for)
 
 
 def fail(err):
@@ -309,3 +309,125 @@ class AdminUserViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAdminUser]
     serializer_class = AdminUserSerializer
     queryset = User.objects.order_by("username")
+
+
+# ---- groupes ----------------------------------------------------------------
+def _member_group(user, pk):
+    group = Group.objects.filter(pk=pk, memberships__user=user).select_related("owner").first()
+    if group is None:
+        raise services.ServiceError("not_found", "Groupe introuvable.", 404)
+    return group
+
+
+class GroupsView(APIView):
+    def get(self, request):
+        return Response(services.groups_for_user(request.user))
+
+    def post(self, request):
+        try:
+            group = services.create_group(request.user, request.data.get("name", ""),
+                                          request.data.get("member_ids") or request.data.get("members"))
+        except services.ServiceError as e:
+            return fail(e)
+        return Response(services.group_payload(group, request.user), status=http.HTTP_201_CREATED)
+
+
+class GroupDetailView(APIView):
+    def get(self, request, pk):
+        try:
+            group = _member_group(request.user, pk)
+        except services.ServiceError as e:
+            return fail(e)
+        return Response(services.group_payload(group, request.user))
+
+    def patch(self, request, pk):
+        try:
+            group = _member_group(request.user, pk)
+            services.rename_group(request.user, group, request.data.get("name", ""))
+        except services.ServiceError as e:
+            return fail(e)
+        return Response(services.group_payload(group, request.user))
+
+    def delete(self, request, pk):
+        try:
+            _member_group(request.user, pk)
+            services.remove_group_member(request.user, Group.objects.get(pk=pk), request.user.pk)
+        except services.ServiceError as e:
+            return fail(e)
+        return Response(status=http.HTTP_204_NO_CONTENT)
+
+
+class GroupMembersView(APIView):
+    def post(self, request, pk):
+        try:
+            group = _member_group(request.user, pk)
+            services.add_group_members(request.user, group,
+                                       request.data.get("member_ids") or request.data.get("members"))
+        except services.ServiceError as e:
+            return fail(e)
+        return Response(services.group_payload(group, request.user))
+
+
+class GroupMemberDetailView(APIView):
+    def delete(self, request, pk, user_id):
+        try:
+            group = _member_group(request.user, pk)
+            group = services.remove_group_member(request.user, group, user_id)
+        except services.ServiceError as e:
+            return fail(e)
+        return Response(services.group_payload(group, request.user) if group else None)
+
+
+class GroupMessagesView(APIView):
+    def get(self, request, pk):
+        try:
+            group = _member_group(request.user, pk)
+        except services.ServiceError as e:
+            return fail(e)
+        return Response(GroupMessageSerializer(services.group_history(request.user, group), many=True).data)
+
+    def post(self, request, pk):
+        try:
+            group = _member_group(request.user, pk)
+            reply_to = int(request.data.get("reply_to") or 0) or None
+            msg = services.create_group_message(request.user, group.pk,
+                                                request.data.get("text", ""),
+                                                request.FILES.get("file"), reply_to)
+        except (ValueError, TypeError):
+            return Response({"code": "bad_request", "detail": "Paramètre invalide."}, status=400)
+        except services.ServiceError as e:
+            return fail(e)
+        return Response(GroupMessageSerializer(msg).data, status=http.HTTP_201_CREATED)
+
+
+class GroupMessageDetailView(APIView):
+    def delete(self, request, pk, message_id):
+        scope = "all" if request.query_params.get("scope") == "all" else "me"
+        try:
+            services.delete_group_message(request.user, pk, message_id, scope)
+        except services.ServiceError as e:
+            return fail(e)
+        return Response(status=http.HTTP_204_NO_CONTENT)
+
+
+class GroupMessageFileView(APIView):
+    def get(self, request, pk, message_id):
+        try:
+            _member_group(request.user, pk)
+        except services.ServiceError:
+            return Response(status=404)
+        msg = GroupMessage.objects.filter(pk=message_id, group_id=pk).first()
+        if msg is None or not msg.file or msg.deleted_for_all or msg.hidden_for.filter(pk=request.user.pk).exists():
+            return Response(status=404)
+        download = request.query_params.get("download") == "1"
+        guessed = mimetypes.guess_type(msg.file_name)[0] or "application/octet-stream"
+        inline_kind = (msg.file_kind in (Message.Kind.IMAGE, Message.Kind.AUDIO)
+                       or guessed in ("application/pdf", "text/plain"))
+        inline = inline_kind and not download
+        ctype = guessed if inline_kind else "application/octet-stream"
+        response = FileResponse(msg.file.open("rb"), content_type=ctype,
+                                as_attachment=not inline, filename=msg.file_name)
+        response["X-Content-Type-Options"] = "nosniff"
+        if inline:
+            response["Cache-Control"] = "private, max-age=3600"
+        return response

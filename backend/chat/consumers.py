@@ -43,6 +43,12 @@ async def presence_delta(user_id, delta):
             pass
 
 
+@database_sync_to_async
+def group_member_ids(group_id):
+    from .models import GroupMember
+    return list(GroupMember.objects.filter(group_id=group_id).values_list("user_id", flat=True))
+
+
 class ChatConsumer(AsyncJsonWebsocketConsumer):
     """Un socket par onglet ; chaque utilisateur écoute le groupe `user_<id>`."""
 
@@ -70,6 +76,21 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
     async def receive_json(self, content, **kwargs):
         kind = content.get("type")
         if kind == "typing":
+            if content.get("group"):
+                try:
+                    gid = int(content["group"])
+                except (ValueError, TypeError):
+                    return
+                member_ids = await group_member_ids(gid)
+                if self.user.pk not in member_ids:
+                    return
+                for uid in member_ids:
+                    if uid != self.user.pk:
+                        await self.channel_layer.group_send(
+                            f"user_{uid}", {"type": "push",
+                                            "payload": {"event": "typing", "from": self.user.pk,
+                                                        "group": gid}})
+                return
             try:
                 target = int(content.get("to") or 0)
             except (ValueError, TypeError):

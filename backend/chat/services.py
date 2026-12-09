@@ -6,8 +6,10 @@ from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
-from .models import Block, Connection, Friendship, Message, User
-from .serializers import ConnectionSerializer, MessageSerializer, UserSerializer
+from .models import (Block, Connection, Friendship, Group, GroupMember, GroupMessage,
+                     Message, User)
+from .serializers import (ConnectionSerializer, GroupMessageSerializer, MessageSerializer,
+                          UserSerializer)
 
 IMAGE_TYPES = {"image/png", "image/jpeg", "image/gif", "image/webp"}
 
@@ -251,3 +253,185 @@ def chats(user):
         out.append(item)
     out.sort(key=lambda it: (it["last_message"] or {}).get("created_at") or "", reverse=True)
     return out
+
+
+# ---- groupes ----------------------------------------------------------------
+GROUP_COLORS = ["#5b6ee1", "#b93d64", "#1f7f74", "#a35718", "#7b4fb3", "#2e7d32", "#c2571a"]
+MAX_GROUP_MEMBERS = 50
+
+
+def group_member_ids(group):
+    return set(group.memberships.values_list("user_id", flat=True))
+
+
+def is_group_member(user_id, group_id):
+    return GroupMember.objects.filter(group_id=group_id, user_id=user_id).exists()
+
+
+def _group_last_message(user, group):
+    last = group_history(user, group, limit=1)
+    return GroupMessageSerializer(last[0]).data if last else None
+
+
+def group_payload(group, viewer):
+    members = [UserSerializer(u, context={"viewer": viewer}).data for u in group.members.all()]
+    return {
+        "kind": "group",
+        "id": group.pk,
+        "name": group.name,
+        "color": group.color,
+        "owner": group.owner_id,
+        "members": members,
+        "member_count": len(members),
+        "last_message": _group_last_message(viewer, group),
+        "created_at": group.created_at.isoformat(),
+    }
+
+
+def groups_for_user(user):
+    groups = (Group.objects.filter(memberships__user=user)
+              .select_related("owner").prefetch_related("members").distinct())
+    return [group_payload(g, user) for g in groups]
+
+
+def create_group(owner, name, member_ids=None):
+    name = (name or "").strip()[:80]
+    if not name:
+        raise ServiceError("group_name", "Le nom du groupe est requis.", 400)
+    ids = set()
+    for value in member_ids or []:
+        try:
+            ids.add(int(value))
+        except (ValueError, TypeError):
+            continue
+    ids.discard(owner.pk)
+    users = list(User.objects.filter(pk__in=ids, is_active=True))
+    if len(users) + 1 > MAX_GROUP_MEMBERS:
+        raise ServiceError("group_full", "Trop de membres (50 maximum).", 400)
+    with transaction.atomic():
+        group = Group.objects.create(
+            name=name, owner=owner,
+            color=GROUP_COLORS[len(name) % len(GROUP_COLORS)],
+        )
+        GroupMember.objects.bulk_create(
+            [GroupMember(group=group, user=u) for u in [owner, *users]])
+    payload = group_payload(group, owner)
+    notify([owner.pk, *[u.pk for u in users]], {"event": "group_new", "group": payload})
+    return group
+
+
+def rename_group(user, group, name):
+    if group.owner_id != user.pk:
+        raise ServiceError("forbidden", "Seul le créateur peut renommer le groupe.", 403)
+    name = (name or "").strip()[:80]
+    if not name:
+        raise ServiceError("group_name", "Le nom du groupe est requis.", 400)
+    group.name = name
+    group.save(update_fields=["name"])
+    _notify_group(group, user, "group_updated")
+    return group
+
+
+def add_group_members(user, group, member_ids):
+    if not is_group_member(user.pk, group.pk):
+        raise ServiceError("not_found", "Groupe introuvable.", 404)
+    ids = set()
+    for value in member_ids or []:
+        try:
+            ids.add(int(value))
+        except (ValueError, TypeError):
+            continue
+    existing = group_member_ids(group)
+    ids -= existing
+    if not ids:
+        return group
+    if len(existing) + len(ids) > MAX_GROUP_MEMBERS:
+        raise ServiceError("group_full", "Trop de membres (50 maximum).", 400)
+    users = list(User.objects.filter(pk__in=ids, is_active=True))
+    GroupMember.objects.bulk_create([GroupMember(group=group, user=u) for u in users])
+    _notify_group(group, user, "group_updated")
+    notify([u.pk for u in users], {"event": "group_new", "group": group_payload(group, user)})
+    return group
+
+
+def remove_group_member(user, group, target_id):
+    if not is_group_member(user.pk, group.pk):
+        raise ServiceError("not_found", "Groupe introuvable.", 404)
+    if target_id != user.pk and group.owner_id != user.pk:
+        raise ServiceError("forbidden", "Seul le créateur peut retirer un membre.", 403)
+    if not is_group_member(target_id, group.pk):
+        raise ServiceError("not_found", "Membre introuvable.", 404)
+    GroupMember.objects.filter(group_id=group.pk, user_id=target_id).delete()
+    notify([target_id], {"event": "group_removed", "group": group.pk})
+    remaining = group_member_ids(group)
+    if not remaining:
+        group.delete()
+        return None
+    if group.owner_id == target_id:
+        new_owner = GroupMember.objects.filter(group_id=group.pk).order_by("joined_at").first()
+        if new_owner:
+            group.owner_id = new_owner.user_id
+            group.save(update_fields=["owner"])
+    _notify_group(group, user, "group_updated")
+    return group
+
+
+def _notify_group(group, viewer, event):
+    member_ids = group_member_ids(group)
+    for uid in member_ids:
+        member = User.objects.filter(pk=uid).first()
+        if member is None:
+            continue
+        notify([uid], {"event": event, "group": group_payload(group, member)})
+
+
+def create_group_message(sender, group_id, text="", upload=None, reply_to_id=None):
+    group = Group.objects.filter(pk=group_id).first()
+    if group is None or not is_group_member(sender.pk, group.pk):
+        raise ServiceError("not_found", "Groupe introuvable.", 404)
+    text = (text or "").strip()
+    if not text and upload is None:
+        raise ServiceError("empty", "Message vide.", 400)
+    if upload is not None and upload.size > settings.MAX_UPLOAD_BYTES:
+        raise ServiceError("too_large", "Fichier trop volumineux (25 Mo maximum).", 413)
+    reply_to = None
+    if reply_to_id:
+        reply_to = GroupMessage.objects.filter(pk=reply_to_id, group=group).first()
+        if reply_to is None:
+            raise ServiceError("bad_reply", "Message cité introuvable.", 400)
+    msg = GroupMessage(group=group, sender=sender, text=text, reply_to=reply_to)
+    if upload is not None:
+        ctype = (upload.content_type or "").lower()
+        msg.file_kind = (Message.Kind.IMAGE if ctype in IMAGE_TYPES
+                         else Message.Kind.AUDIO if ctype.startswith("audio/") else Message.Kind.FILE)
+        msg.file_name, msg.file_size = upload.name[:255], upload.size
+        msg.file.save(upload.name, upload, save=False)
+    msg.save()
+    notify(group_member_ids(group),
+           {"event": "group_message", "group": group.pk,
+            "message": GroupMessageSerializer(msg).data})
+    return msg
+
+
+def delete_group_message(user, group_id, message_id, scope="me"):
+    msg = GroupMessage.objects.filter(pk=message_id, group_id=group_id).first()
+    if msg is None or not is_group_member(user.pk, group_id):
+        raise ServiceError("not_found", "Message introuvable.", 404)
+    if scope == "all":
+        if msg.sender_id != user.pk:
+            raise ServiceError("forbidden", "Seul l'auteur peut supprimer pour tout le monde.", 403)
+        msg.deleted_for_all = True
+        msg.deleted_at = timezone.now()
+        msg.save(update_fields=["deleted_for_all", "deleted_at"])
+    else:
+        msg.hidden_for.add(user)
+    notify(group_member_ids(Group.objects.get(pk=group_id)),
+           {"event": "group_message_deleted", "group": group_id, "id": msg.pk, "by": user.pk,
+            "scope": scope, "deleted_for_all": msg.deleted_for_all})
+    return msg
+
+
+def group_history(user, group, limit=500):
+    qs = (group.messages.exclude(hidden_for=user)
+          .select_related("reply_to", "reply_to__sender", "sender"))
+    return list(qs.order_by("-created_at", "-id")[:limit])[::-1]
