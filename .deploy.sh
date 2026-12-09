@@ -30,7 +30,7 @@ done
 
 echo "=== 4. Build & démarrage ==="
 docker compose build
-docker compose up -d --force-recreate
+docker compose up -d --remove-orphans
 
 echo "=== 5. Configuration du gateway central ==="
 if [ -d "$GATEWAY" ]; then
@@ -48,7 +48,7 @@ fi
 echo "=== 6. Vérifications ==="
 sleep 6
 docker compose ps
-curl -fsS -o /dev/null -w "interne  : %{http_code}\n" http://127.0.0.1:8080/ 2>/dev/null || true
+docker exec messenger-web wget -q -O /dev/null http://127.0.0.1/ && echo "interne  : OK" || true
 curl -fsS -o /dev/null -w "public   : %{http_code}\n" https://chat.djengoo.com/ 2>/dev/null || true
 
 echo ""
